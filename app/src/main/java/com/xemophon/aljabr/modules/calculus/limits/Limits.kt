@@ -1,6 +1,7 @@
 package com.xemophon.aljabr.modules.calculus.limits
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,12 +33,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xemophon.aljabr.ui.components.buttons.AdvancedButtonsGrid
 import com.xemophon.aljabr.ui.components.buttons.AdvancedGridMode
-import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.buttons.LimitType
+import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.engine.CalculatorFocus
 import com.xemophon.aljabr.ui.components.engine.CalculatorMode
+import com.xemophon.aljabr.ui.components.input.MathEditableText
+import com.xemophon.aljabr.ui.components.input.mathHardwareKeyHandler
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
-import com.xemophon.aljabr.ui.components.buttons.LimitType
+import com.xemophon.aljabr.ui.components.screens.ResponsiveCalculatorLayout
 import com.xemophon.aljabr.ui.theme.AlJabrTheme
 
 @Composable
@@ -80,34 +86,36 @@ fun LimitsContent(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .mathHardwareKeyHandler(onAction),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LimitDisplay(
-                        expression = displayText,
-                        target = targetText,
-                        result = resultText,
-                        focus = currentFocus,
-                        cursorIndex = cursorIndex,
-                        onFocusChange = onFocusChange,
-                        onCursorIndexChange = onCursorIndexChange
+            ResponsiveCalculatorLayout(
+                portraitKeypadFraction = 0.62f,
+                displayContent = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LimitDisplay(
+                            expression = displayText,
+                            target = targetText,
+                            result = resultText,
+                            focus = currentFocus,
+                            cursorIndex = cursorIndex,
+                            onFocusChange = onFocusChange,
+                            onCursorIndexChange = onCursorIndexChange
+                        )
+                    }
+                },
+                keypadContent = {
+                    AdvancedButtonsGrid(
+                        modifier = Modifier.fillMaxSize(),
+                        gridMode = AdvancedGridMode.Limits(limitType),
+                        onAction = onAction
                     )
                 }
-                AdvancedButtonsGrid(
-                    gridMode = AdvancedGridMode.Limits(limitType),
-                    onAction = onAction
-                )
-            }
+            )
         }
     }
 }
@@ -125,17 +133,21 @@ fun LimitDisplay(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier.padding(16.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
     ) {
         if (result.isEmpty()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
-                // Limit Notation (lim x->a)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { onFocusChange(CalculatorFocus.TARGET) }
+                    modifier = Modifier
+                        .clickable { onFocusChange(CalculatorFocus.TARGET) }
+                        .padding(4.dp)
                 ) {
                     Text(
                         text = "lim",
@@ -148,64 +160,57 @@ fun LimitDisplay(
                             text = "x ➔ ",
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (focus == CalculatorFocus.TARGET) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 20.sp
+                            fontSize = 18.sp
                         )
                         Text(
                             text = target.ifEmpty { "a" },
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (focus == CalculatorFocus.TARGET) FontWeight.Bold else FontWeight.Normal,
                             color = if (focus == CalculatorFocus.TARGET) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 20.sp
+                            fontSize = 18.sp
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                // Expression f(x)
-                Box(
-                    modifier = Modifier
-                        .clickable {
-                            onFocusChange(CalculatorFocus.EXPRESSION)
-                            onCursorIndexChange(expression.length)
-                        }
-                        .padding(8.dp)
-                ) {
-                    val displayText = if ((focus == CalculatorFocus.EXPRESSION) && (cursorIndex != -1)) {
-                        if (cursorIndex < expression.length) {
-                            StringBuilder(expression).insert(cursorIndex, "|").toString()
-                        } else {
-                            "$expression|"
-                        }
-                    } else {
-                        expression.ifEmpty { "f(x)" }
-                    }
-
-                    val textStyle = MaterialTheme.typography.displayMedium.copy(
-                        fontSize = if (expression.length > 10) 32.sp else 48.sp
-                    )
-
-                    Text(
-                        text = displayText,
-                        style = textStyle,
+                Box(modifier = Modifier.padding(8.dp)) {
+                    val base = if (expression == "0") "" else expression
+                    MathEditableText(
+                        text = base,
+                        placeholder = "f(x)",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = if (base.length > 10) 30.sp else 44.sp,
+                            fontWeight = if (focus == CalculatorFocus.EXPRESSION) FontWeight.Bold else FontWeight.Normal
+                        ),
                         color = if (focus == CalculatorFocus.EXPRESSION) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (focus == CalculatorFocus.EXPRESSION) FontWeight.Bold else FontWeight.Normal
+                        cursorIndex = if (focus == CalculatorFocus.EXPRESSION && cursorIndex != -1) cursorIndex.coerceIn(0, base.length) else -1,
+                        showCursor = focus == CalculatorFocus.EXPRESSION && cursorIndex != -1,
+                        maxLines = 1,
+                        softWrap = false,
+                        onTap = { onFocusChange(CalculatorFocus.EXPRESSION) },
+                        onCursorIndexChange = { idx ->
+                            onFocusChange(CalculatorFocus.EXPRESSION)
+                            onCursorIndexChange(idx)
+                        }
                     )
                 }
             }
         } else {
-            // Result only display
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = result,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = if (result.length > 8) 48.sp else 64.sp
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Text(
+                text = result,
+                style = MaterialTheme.typography.displayLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 20.sp,
+                    maxFontSize = 56.sp,
+                    stepSize = 2.sp
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

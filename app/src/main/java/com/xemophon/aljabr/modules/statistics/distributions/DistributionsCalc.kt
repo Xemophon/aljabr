@@ -148,7 +148,7 @@ fun DistFocusOverlay(
         onNext = { viewModel.nextFocus() },
         keypadContent = {
             ShortCalcButtons(
-                modifier = Modifier.height(400.dp),
+                modifier = Modifier.fillMaxSize(),
                 gridMode = ShortGridMode.Distributions,
                 onAction = { viewModel.handleAction(it) },
             )

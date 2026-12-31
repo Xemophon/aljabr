@@ -34,6 +34,7 @@ import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
 import com.xemophon.aljabr.data.SymjaUtils
 import com.xemophon.aljabr.modules.algebra.bde.BDEResult
+import com.xemophon.aljabr.modules.algebra.complex.AnalyticRecoveryResult
 import com.xemophon.aljabr.modules.calculus.integrate.geometric.GeoIntegResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,7 +102,12 @@ fun AnalysisSectionHeader(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ResultItemCard(label: String? = null, displayText: String, rawValue: String? = null) {
+fun ResultItemCard(
+    label: String? = null,
+    displayText: String,
+    rawValue: String? = null,
+    isAlreadyLatex: Boolean = false
+) {
     ElevatedCard(
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -112,6 +118,7 @@ fun ResultItemCard(label: String? = null, displayText: String, rawValue: String?
             ScrollableLatexView(
                 expression = displayText,
                 rawValue = rawValue,
+                isAlreadyLatex = isAlreadyLatex,
                 fontSize = 20.sp,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(top = if (label != null) 4.dp else 0.dp)
@@ -228,14 +235,29 @@ fun GeoIntegReport(
             item { LatexResultCard(result.formulaLatex) }
         }
 
-        result.antiDerivativeResult?.let { antiDeriv ->
-            item { AnalysisSectionHeader("Anti-Derivative (Before Bounds)") }
-            item {
+        if (result.details.isNotEmpty()) {
+            item { AnalysisSectionHeader("Intermediate Details") }
+            items(result.details) { detail ->
                 ResultItemCard(
-                    label = "Indefinite Expression",
-                    displayText = antiDeriv,
-                    rawValue = result.rawAntiDerivative?.ifEmpty { null }
+                    label = detail.label,
+                    displayText = detail.value,
+                    rawValue = detail.rawValue
                 )
+            }
+        }
+
+        result.antiDerivativeResult?.let { antiDeriv ->
+            item { AnalysisSectionHeader("Anti-Derivative") }
+            item {
+                if (antiDeriv.contains("\\")) {
+                    LatexResultCard(antiDeriv)
+                } else {
+                    ResultItemCard(
+                        label = "Indefinite Expression",
+                        displayText = antiDeriv,
+                        rawValue = result.rawAntiDerivative?.ifEmpty { null }
+                    )
+                }
             }
         }
 
@@ -254,6 +276,66 @@ fun GeoIntegReport(
                     label = "Numerical Approximation",
                     displayText = numRes,
                     rawValue = result.rawNumericResult?.ifEmpty { null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AnalyticRecoveryReport(
+    result: AnalyticRecoveryResult,
+    onClear: () -> Unit
+) {
+    ReportScreen(
+        title = "Analytic Function Recovery",
+        error = result.error,
+        onClear = onClear
+    ) {
+        item { AnalysisSectionHeader("Harmonicity Check (Laplace Δ = 0)") }
+        item {
+            ResultItemCard(
+                label = "Given ${result.givenPartLabel}",
+                displayText = if (result.isHarmonic) "Harmonic (Δ = 0) — Analytic function exists" else "Not Harmonic"
+            )
+        }
+
+        if (result.conjugatePart.isNotEmpty()) {
+            item { AnalysisSectionHeader("Harmonic Conjugate") }
+            item {
+                ResultItemCard(
+                    label = result.foundPartLabel,
+                    displayText = result.conjugatePart,
+                    rawValue = result.rawConjugatePart.ifEmpty { null }
+                )
+            }
+        }
+
+        result.constantValue?.let { cVal ->
+            item {
+                ResultItemCard(
+                    label = "Integration Constant C (from f(z₀) = w₀)",
+                    displayText = "C = $cVal"
+                )
+            }
+        }
+
+        if (result.fullFunction.isNotEmpty()) {
+            item { AnalysisSectionHeader("Reconstructed Function f(z) = u + iv") }
+            item {
+                ResultItemCard(
+                    label = "In terms of (x, y)",
+                    displayText = result.fullFunction,
+                    rawValue = result.rawFullFunction.ifEmpty { null }
+                )
+            }
+        }
+
+        result.fOfZ?.let { fz ->
+            item {
+                ResultItemCard(
+                    label = "In terms of z",
+                    displayText = fz
                 )
             }
         }
@@ -495,8 +577,15 @@ fun OdeReport(
         error = result.error,
         onClear = onClear
     ) {
+        result.methodUsed?.let { method ->
+            item { AnalysisSectionHeader("Classification & Method") }
+            item {
+                ResultItemCard(label = "Applied Method", displayText = method)
+            }
+        }
+
         if (result.solution.isNotEmpty()) {
-            item { AnalysisSectionHeader("General Solution") }
+            item { AnalysisSectionHeader("Solution") }
             items(result.solution.indices.toList()) { index ->
                 val sol = result.solution[index]
                 val rawSol = result.rawSolution.getOrNull(index)

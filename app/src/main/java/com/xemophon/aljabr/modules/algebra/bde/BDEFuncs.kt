@@ -14,6 +14,7 @@ data class BDEResult(
     val equation: String,
     val solution: List<String>,
     val rawSolution: List<String> = emptyList(),
+    val methodUsed: String? = null,
     val error: String? = null
 )
 
@@ -35,7 +36,11 @@ object BDEFuncs {
     private val STANDALONE_X_REGEX = Regex("""\bx\b""")
     private val STANDALONE_T_REGEX = Regex("""\bt\b""")
 
-    suspend fun solveOde(expression: String, conditions: List<String> = emptyList()): BDEResult =
+    suspend fun solveOde(
+        expression: String,
+        conditions: List<String> = emptyList(),
+        particularSolution: String = ""
+    ): BDEResult =
         withContext(Dispatchers.Default) {
             val timedOutResult = withTimeoutOrNull(10000L.milliseconds) {
                 SymjaUtils.evaluate { eval ->
@@ -43,28 +48,35 @@ object BDEFuncs {
                         val parsed = parseOde(eval, expression)
                             ?: return@evaluate BDEResult(expression, emptyList(), error = "Empty or invalid differential equation")
 
-                        val parsedConditions = parseInitialConditions(conditions)
+                        // Allow Riccati particular solution y1(x) either via dedicated parameter or via a condition "y1 = ..."
+                        val (parsedConditions, condParticular) = parseConditionsAndParticular(conditions, parsed.userIndepVar)
+                        val effectiveParticular = particularSolution.trim().ifBlank { condParticular ?: "" }
 
                         // 1. Try Linear n-th order methods (PDF §5.1 Constant-Coeff Homogeneous,
                         //    §5.2 Euler Homogeneous, §6.1 Laplace Operational Method for Cauchy problems)
-                        val linearSolutions = trySolveLinearNthOrder(eval, parsed, parsedConditions)
-                        if (!linearSolutions.isNullOrEmpty()) {
-                            return@evaluate buildResult(expression, linearSolutions, parsed.userIndepVar)
+                        val linearResult = trySolveLinearNthOrder(eval, parsed, parsedConditions)
+                        if (linearResult != null && linearResult.first.isNotEmpty()) {
+                            return@evaluate buildResult(expression, linearResult.first, parsed.userIndepVar, linearResult.second)
                         }
 
                         // 2. Try First-Order ODE methods (PDF §4.1–§4.5):
                         //    Linear in y, Separable, Bernoulli, Linear in x, Homogeneous, Reducible, Riccati
                         if (parsed.order == 1) {
-                            val firstOrderSolutions = trySolveFirstOrder(eval, parsed, parsedConditions)
-                            if (!firstOrderSolutions.isNullOrEmpty()) {
-                                return@evaluate buildResult(expression, firstOrderSolutions, parsed.userIndepVar)
+                            val firstOrderResult = trySolveFirstOrder(eval, parsed, parsedConditions, effectiveParticular)
+                            if (firstOrderResult != null) {
+                                if (firstOrderResult.error != null) {
+                                    return@evaluate BDEResult(expression, emptyList(), methodUsed = firstOrderResult.method, error = firstOrderResult.error)
+                                }
+                                if (firstOrderResult.solutions.isNotEmpty()) {
+                                    return@evaluate buildResult(expression, firstOrderResult.solutions, parsed.userIndepVar, firstOrderResult.method)
+                                }
                             }
                         }
 
                         // 3. Fallback to Symja DSolve with canonical y[x] syntax + post-hoc IC solving
                         val dsolveSolutions = trySymjaDSolve(eval, parsed, parsedConditions)
                         if (!dsolveSolutions.isNullOrEmpty()) {
-                            return@evaluate buildResult(expression, dsolveSolutions, parsed.userIndepVar)
+                            return@evaluate buildResult(expression, dsolveSolutions, parsed.userIndepVar, "Symbolic DSolve")
                         }
 
                         BDEResult(
@@ -85,10 +97,17 @@ object BDEFuncs {
             )
         }
 
+    private data class FirstOrderOutcome(
+        val solutions: List<String>,
+        val method: String? = null,
+        val error: String? = null
+    )
+
     private fun buildResult(
         originalExpr: String,
         rawSolutionsInX: List<String>,
-        userIndepVar: String
+        userIndepVar: String,
+        methodUsed: String? = null
     ): BDEResult {
         val restoredRaw = rawSolutionsInX.map { sol ->
             if (userIndepVar != "x") {
@@ -101,7 +120,7 @@ object BDEFuncs {
         val formatted = restoredRaw.map { sol ->
             formatOdeSolution(sol)
         }
-        return BDEResult(originalExpr, formatted, restoredRaw)
+        return BDEResult(originalExpr, formatted, restoredRaw, methodUsed = methodUsed)
     }
 
     private fun formatOdeSolution(rawSol: String): String {
@@ -206,14 +225,28 @@ object BDEFuncs {
         )
     }
 
-    private fun parseInitialConditions(conditions: List<String>): List<OdeCondition> {
+    private fun parseConditionsAndParticular(
+        conditions: List<String>,
+        userIndepVar: String
+    ): Pair<List<OdeCondition>, String?> {
         val result = mutableListOf<OdeCondition>()
+        var particular: String? = null
         val condRegex = Regex("""^y('*)\s*[\[(]([^)\]]+)[\])]\s*==?\s*(.+)$""")
+        val y1Regex = Regex("""^y1(?:\s*[\[(][xt][\])])?\s*==?\s*(.+)$""", RegexOption.IGNORE_CASE)
 
         for (raw in conditions) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) continue
             val prep = SymjaUtils.prepareForSymja(trimmed).replace(" ", "")
+            val y1Match = y1Regex.matchEntire(prep)
+            if (y1Match != null) {
+                var expr = y1Match.groupValues[1].trim()
+                if (userIndepVar == "t") {
+                    expr = expr.replace(STANDALONE_T_REGEX, "x")
+                }
+                if (expr.isNotEmpty()) particular = expr
+                continue
+            }
             val match = condRegex.matchEntire(prep)
             if (match != null) {
                 val order = match.groupValues[1].length
@@ -224,7 +257,7 @@ object BDEFuncs {
                 }
             }
         }
-        return result
+        return result to particular
     }
 
     // =========================================================================
@@ -235,7 +268,7 @@ object BDEFuncs {
         eval: ExprEvaluator,
         parsed: ParsedOde,
         conditions: List<OdeCondition>
-    ): List<String>? {
+    ): Pair<List<String>, String>? {
         val n = parsed.order
         val ydVars = (0..n).map { "yd$it" }
         val coeffs = mutableListOf<String>()
@@ -281,14 +314,14 @@ object BDEFuncs {
             } else {
                 generalSol
             }
-            return listOf(finalSol)
+            return listOf(finalSol) to "Linear Homogeneous ODE (Constant Coefficients)"
         }
 
         // --- PDF §6.1: Operational Method (Laplace Transform) for Linear Constant-Coeff Cauchy Problem ---
         if (isConstCoeff && n >= 2 && conditions.size >= n) {
             val laplaceSol = trySolveByLaplaceOperationalMethod(eval, normCoeffs, gExpr, cn, n, conditions)
             if (laplaceSol != null) {
-                return listOf(laplaceSol)
+                return listOf(laplaceSol) to "Operational Method (Laplace Transform)"
             }
         }
 
@@ -322,7 +355,7 @@ object BDEFuncs {
                 } else {
                     generalSol
                 }
-                return listOf(finalSol)
+                return listOf(finalSol) to "Euler Homogeneous ODE"
             }
         }
 
@@ -540,9 +573,20 @@ object BDEFuncs {
     private fun trySolveFirstOrder(
         eval: ExprEvaluator,
         parsed: ParsedOde,
-        conditions: List<OdeCondition>
-    ): List<String>? {
+        conditions: List<OdeCondition>,
+        particularSolution: String = ""
+    ): FirstOrderOutcome? {
         val ic = conditions.firstOrNull { it.order == 0 }
+
+        // Normalize particular solution variable t -> x if ODE uses t
+        val cleanedParticular = particularSolution.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+            val stripped = raw.replace(Regex("""^y1(?:\([xt]\))?\s*=\s*""", RegexOption.IGNORE_CASE), "")
+            var prep = SymjaUtils.prepareForSymja(stripped)
+            if (parsed.userIndepVar == "t") {
+                prep = prep.replace(STANDALONE_T_REGEX, "x")
+            }
+            prep
+        }
 
         // Solve residual == 0 for yd1 (i.e. y')
         val solveYPrime = safeEval(eval, "Solve[(${parsed.residual}) == 0, yd1]") ?: return null
@@ -556,42 +600,71 @@ object BDEFuncs {
         if (branches.isEmpty()) return null
 
         val allSolutions = mutableListOf<String>()
+        var detectedMethod: String? = null
+        var firstError: String? = null
         for (fXY in branches) {
-            val sols = solveFirstOrderExplicit(eval, fXY, ic)
-            if (!sols.isNullOrEmpty()) {
-                allSolutions.addAll(sols)
+            val outcome = solveFirstOrderExplicit(eval, fXY, ic, cleanedParticular)
+            if (outcome != null) {
+                if (outcome.solutions.isNotEmpty()) {
+                    allSolutions.addAll(outcome.solutions)
+                    if (detectedMethod == null) detectedMethod = outcome.method
+                } else if (outcome.error != null && firstError == null) {
+                    firstError = outcome.error
+                    detectedMethod = outcome.method
+                }
             }
         }
 
-        return allSolutions.distinct().ifEmpty { null }
+        return when {
+            allSolutions.isNotEmpty() -> FirstOrderOutcome(allSolutions.distinct(), detectedMethod)
+            firstError != null -> FirstOrderOutcome(emptyList(), detectedMethod, firstError)
+            else -> null
+        }
     }
 
     private fun solveFirstOrderExplicit(
         eval: ExprEvaluator,
         fXY: String,
-        ic: OdeCondition?
-    ): List<String>? {
+        ic: OdeCondition?,
+        userParticularY1: String? = null
+    ): FirstOrderOutcome? {
+        // If user explicitly provided a particular solution y1(x), prioritize Riccati solver
+        if (!userParticularY1.isNullOrBlank()) {
+            trySolveRiccati(eval, fXY, ic, userParticularY1)?.let { return it }
+        }
+
         // 1. PDF §4.3a: Linear in y: y' = X1(x)*y + X2(x)
-        trySolveLinearInY(eval, fXY, ic)?.let { return listOf(it) }
+        trySolveLinearInY(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(listOf(it), "Linear 1st-Order ODE (in y)")
+        }
 
         // 2. PDF §4.4: General Bernoulli: y' = X1(x)*y + X2(x)*y^n (n != 0, 1)
-        //    Checked before general separable so Bernoulli equations like y' + y = y^2 yield explicit solutions directly.
-        trySolveBernoulli(eval, fXY, ic)?.let { return it }
+        trySolveBernoulli(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(it, "Bernoulli ODE")
+        }
 
         // 3. PDF §4.1: Separable: y' = A(x) * B(y)
-        trySolveSeparable(eval, fXY, ic)?.let { return it }
+        trySolveSeparable(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(it, "Separable ODE")
+        }
 
         // 4. PDF §4.3b: Linear in x: x' = Y1(y)*x + Y2(y)
-        trySolveLinearInX(eval, fXY, ic)?.let { return it }
+        trySolveLinearInX(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(it, "Linear 1st-Order ODE (in x)")
+        }
 
         // 5. PDF §4.2b: Homogeneous: y' = phi(y / x)
-        trySolveHomogeneous1stOrder(eval, fXY, ic)?.let { return it }
+        trySolveHomogeneous1stOrder(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(it, "Homogeneous 1st-Order ODE")
+        }
 
         // 6. PDF §4.2a: Reducible via z = a*x + b*y + c: y' = f(a*x + b*y + c)
-        trySolveLinearArgumentReducible(eval, fXY, ic)?.let { return it }
+        trySolveLinearArgumentReducible(eval, fXY, ic)?.let {
+            return FirstOrderOutcome(it, "Reducible ODE (z = ax + by + c)")
+        }
 
         // 7. PDF §4.5: Riccati: y' = X0(x) + X1(x)*y + X2(x)*y^2
-        trySolveRiccati(eval, fXY, ic)?.let { return it }
+        trySolveRiccati(eval, fXY, ic, userParticularY1)?.let { return it }
 
         return null
     }
@@ -912,8 +985,9 @@ object BDEFuncs {
     private fun trySolveRiccati(
         eval: ExprEvaluator,
         fXY: String,
-        ic: OdeCondition?
-    ): List<String>? {
+        ic: OdeCondition?,
+        userParticularY1: String? = null
+    ): FirstOrderOutcome? {
         val d3 = safeEval(eval, "Simplify[D[$fXY, {y, 3}]]") ?: return null
         if (d3 != "0") return null
 
@@ -926,7 +1000,27 @@ object BDEFuncs {
             safeEval(eval, "FreeQ[$x2, y]") != "True"
         ) return null
 
-        val y1 = findRiccatiParticularSolution(eval, x0, x1, x2) ?: return null
+        val y1 = if (!userParticularY1.isNullOrBlank()) {
+            val check = safeEval(
+                eval,
+                "Simplify[D[$userParticularY1, x] - (($x0) + ($x1) * ($userParticularY1) + ($x2) * ($userParticularY1)^2)]"
+            )
+            if (check != "0") {
+                return FirstOrderOutcome(
+                    solutions = emptyList(),
+                    method = "Riccati ODE",
+                    error = "Provided y₁(x) = ${SymjaUtils.formatResult(userParticularY1)} does not satisfy the Riccati equation."
+                )
+            }
+            userParticularY1
+        } else {
+            findRiccatiParticularSolution(eval, x0, x1, x2)
+                ?: return FirstOrderOutcome(
+                    solutions = emptyList(),
+                    method = "Riccati ODE",
+                    error = "Riccati equation detected — enter a known particular solution y₁(x) to solve via y = y₁(x) + 1/z."
+                )
+        }
 
         // Linear ODE for z: z' = -(X1 + 2*X2*y1)*z - X2
         val pZ = safeEval(eval, "Simplify[-(($x1) + 2 * ($x2) * ($y1))]") ?: return null
@@ -939,8 +1033,7 @@ object BDEFuncs {
             if (y1AtX0 != null) {
                 val diff0 = safeEval(eval, "Simplify[(${ic.y0}) - ($y1AtX0)]")
                 if (diff0 == "0") {
-                    // Initial condition lies directly on particular solution y1(x)
-                    return listOf(y1)
+                    return FirstOrderOutcome(listOf(y1), "Riccati ODE (y₁ = ${SymjaUtils.formatResult(y1)})")
                 }
                 val z0 = safeEval(eval, "Simplify[1 / ($diff0)]")
                 if (z0 != null && !isInvalidResult(z0)) {
@@ -950,7 +1043,10 @@ object BDEFuncs {
         }
 
         val ySol = safeEval(eval, "Simplify[($y1) + 1 / ($zSol)]") ?: return null
-        return if (isInvalidResult(ySol)) null else listOf(ySol)
+        return if (isInvalidResult(ySol)) null else FirstOrderOutcome(
+            listOf(ySol),
+            "Riccati ODE (y₁ = ${SymjaUtils.formatResult(y1)})"
+        )
     }
 
     private fun findRiccatiParticularSolution(

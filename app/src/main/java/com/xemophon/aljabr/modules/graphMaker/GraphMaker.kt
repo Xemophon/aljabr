@@ -7,12 +7,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -42,17 +40,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xemophon.aljabr.ui.components.engine.CalcBox
-import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.buttons.AdvancedButtonsGrid
 import com.xemophon.aljabr.ui.components.buttons.AdvancedGridMode
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.engine.CalcBox
+import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
+import com.xemophon.aljabr.ui.components.input.mathHardwareKeyHandler
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
+import com.xemophon.aljabr.ui.components.screens.ResponsiveCalculatorLayout
 import com.xemophon.aljabr.ui.theme.AlJabrTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,39 +85,51 @@ fun GraphMaker(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            color = if (showGraph) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            if (showGraph) {
-                InteractiveGraphView(expression = viewModel.displayText)
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    verticalArrangement = Arrangement.Bottom,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CalcBox(
-                        expression = viewModel.displayText,
-                        result = viewModel.resultText,
-                        cursorIndex = viewModel.cursorIndex,
-                        onCursorIndexChange = { viewModel.updateCursorIndex(it) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AdvancedButtonsGrid(
-                        gridMode = AdvancedGridMode.Graph,
-                        onSecondaryAction = { showGraph = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        onAction = { action ->
-                            if (action is CalcButtonAction.Graph) {
+                .padding(padding)
+                .then(
+                    if (!showGraph) {
+                        Modifier.mathHardwareKeyHandler { action ->
+                            if (action is CalcButtonAction.Calculate || action is CalcButtonAction.Graph) {
                                 showGraph = true
                             } else {
                                 viewModel.handleAction(action)
                             }
                         }
-                    )
-                }
+                    } else {
+                        Modifier
+                    }
+                ),
+            color = if (showGraph) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            if (showGraph) {
+                InteractiveGraphView(expression = viewModel.displayText)
+            } else {
+                ResponsiveCalculatorLayout(
+                    portraitKeypadFraction = 0.62f,
+                    displayContent = {
+                        CalcBox(
+                            expression = viewModel.displayText,
+                            result = viewModel.resultText,
+                            cursorIndex = viewModel.cursorIndex,
+                            onCursorIndexChange = { viewModel.updateCursorIndex(it) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    keypadContent = {
+                        AdvancedButtonsGrid(
+                            gridMode = AdvancedGridMode.Graph,
+                            onSecondaryAction = { showGraph = true },
+                            modifier = Modifier.fillMaxSize(),
+                            onAction = { action ->
+                                if (action is CalcButtonAction.Graph) {
+                                    showGraph = true
+                                } else {
+                                    viewModel.handleAction(action)
+                                }
+                            }
+                        )
+                    }
+                )
             }
         }
     }
@@ -129,51 +140,54 @@ fun InteractiveGraphView(expression: String) {
     var viewportOffset by remember { mutableStateOf(Offset.Zero) }
     var viewportScale by remember { mutableFloatStateOf(1f) }
 
-    val configuration = LocalConfiguration.current
-    val aspectRatio = configuration.screenHeightDp.toFloat() / configuration.screenWidthDp.toFloat()
-
-    val rangeX = 20f / viewportScale
-    val rangeY = rangeX * aspectRatio
-
-    val minX = (-rangeX / 2 + viewportOffset.x).toDouble()
-    val maxX = (rangeX / 2 + viewportOffset.x).toDouble()
-    val minY = (-rangeY / 2 + viewportOffset.y).toDouble()
-    val maxY = (rangeY / 2 + viewportOffset.y).toDouble()
-
-    val result by produceState<Pair<List<List<Point>>, GraphAnalysis>>(
-        initialValue = emptyList<List<Point>>() to GraphAnalysis(),
-        expression, minX, maxX, minY, maxY
-    ) {
-        value = withContext(Dispatchers.Default) {
-            GraphGenerator.generateAndAnalyze(expression, minX, maxX, minY, maxY, 1000)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val aspectRatio = if (maxWidth.value > 0f) {
+            maxHeight.value / maxWidth.value
+        } else {
+            1f
         }
-    }
-    val points = result.first
-    val analysis = result.second
 
-    // Material You Colors
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val axisColor = MaterialTheme.colorScheme.outline
-    val graphColor = MaterialTheme.colorScheme.primary
-    val asymptoteColor = MaterialTheme.colorScheme.error
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    // Material You Colors for elements
-    val critPointMax = MaterialTheme.colorScheme.primary
-    val critPointMin = MaterialTheme.colorScheme.secondary
-    val inflectPoint = MaterialTheme.colorScheme.tertiary
-    val dotSize = 10f
-    //Draw animation
-    val animProgress = remember { Animatable(0f) }
+        val rangeX = 20f / viewportScale
+        val rangeY = rangeX * aspectRatio
 
-    LaunchedEffect(expression) {
-        animProgress.snapTo(0f) // Reset only on expression change
-        animProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-        )
-    }
+        val minX = (-rangeX / 2 + viewportOffset.x).toDouble()
+        val maxX = (rangeX / 2 + viewportOffset.x).toDouble()
+        val minY = (-rangeY / 2 + viewportOffset.y).toDouble()
+        val maxY = (rangeY / 2 + viewportOffset.y).toDouble()
 
-    Box(modifier = Modifier.fillMaxSize()) {
+        val result by produceState<Pair<List<List<Point>>, GraphAnalysis>>(
+            initialValue = emptyList<List<Point>>() to GraphAnalysis(),
+            expression, minX, maxX, minY, maxY
+        ) {
+            value = withContext(Dispatchers.Default) {
+                GraphGenerator.generateAndAnalyze(expression, minX, maxX, minY, maxY, 1000)
+            }
+        }
+        val points = result.first
+        val analysis = result.second
+
+        // Material You Colors
+        val gridColor = MaterialTheme.colorScheme.outlineVariant
+        val axisColor = MaterialTheme.colorScheme.outline
+        val graphColor = MaterialTheme.colorScheme.primary
+        val asymptoteColor = MaterialTheme.colorScheme.error
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        // Material You Colors for elements
+        val critPointMax = MaterialTheme.colorScheme.primary
+        val critPointMin = MaterialTheme.colorScheme.secondary
+        val inflectPoint = MaterialTheme.colorScheme.tertiary
+        val dotSize = 10f
+        // Draw animation
+        val animProgress = remember { Animatable(0f) }
+
+        LaunchedEffect(expression) {
+            animProgress.snapTo(0f)
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
+            )
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()

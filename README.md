@@ -39,6 +39,7 @@ AlJabr is a modern, high-performance mathematical toolkit for Android, designed 
 - **Fourier Analysis:** Decompose periodic functions into their constituent sine and cosine harmonic components, supporting single and two-branch piecewise functions.
 
 ### 📊 Statistics & Probability
+- **Probability & Discrete Random Variables:** Classical probability, conditional probability, Law of Total Probability & Bayes' theorem, and discrete random variable (DRV) expectation/variance analysis.
 - **Probability Distributions:** Compute PDF/PMF and CDF with real-time interactive distribution curve shading and statistical metrics for:
     - Continuous: Normal, Student's $t$, Uniform, Exponential, Chi-Square ($\chi^2$), and $F$-Distribution.
     - Discrete: Binomial, Poisson, Hypergeometric, and Geometric.
@@ -99,6 +100,7 @@ The project is organized into modular packages under `com.xemophon.aljabr`:
         - `fourier/`: Fourier series expansion (single and two-branch).
         - `taylor/`: Taylor and Maclaurin series expansions.
     - `statistics/`:
+        - `probability/`: Classical, conditional, Bayes' theorem, and discrete random variable calculators.
         - `distributions/`: Probability distribution calculators and interactive distribution plots.
         - `descriptives/`: Summary statistics, correlation, and regression models.
         - `hypothesis/`: Hypothesis testing (Z/t-tests) and confidence interval calculators.

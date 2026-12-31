@@ -319,7 +319,7 @@ fun FocusOverlay(
         onNext = onNext,
         keypadContent = {
             ShortCalcButtons(
-                modifier = Modifier.height(400.dp),
+                modifier = Modifier.fillMaxSize(),
                 gridMode = ShortGridMode.Convertor,
                 onAction = onAction,
                 overrides = mapOf((0 to 1) to CalcButtonAction.Constant("i", Constants.I))
@@ -385,9 +385,9 @@ fun DimensionControl(
             IconButton(
                 onClick = { onValueChange(value - 1) },
                 enabled = enabled,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(18.dp))
             }
             Text(
                 text = value.toString(),
@@ -398,9 +398,9 @@ fun DimensionControl(
             IconButton(
                 onClick = { onValueChange(value + 1) },
                 enabled = enabled,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(18.dp))
             }
         }
     }

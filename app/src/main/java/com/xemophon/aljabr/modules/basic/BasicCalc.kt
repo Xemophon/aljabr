@@ -1,11 +1,6 @@
 package com.xemophon.aljabr.modules.basic
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -16,17 +11,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.AndroidUiModes.UI_MODE_NIGHT_YES
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xemophon.aljabr.ui.components.engine.CalcBox
-import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
 import com.xemophon.aljabr.ui.components.buttons.CalcButtons
+import com.xemophon.aljabr.ui.components.engine.CalcBox
+import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
+import com.xemophon.aljabr.ui.components.input.mathHardwareKeyHandler
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
+import com.xemophon.aljabr.ui.components.screens.ResponsiveCalculatorLayout
 import com.xemophon.aljabr.ui.theme.AlJabrTheme
 
 @Composable
@@ -67,33 +62,33 @@ fun BasicCalcContent(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .mathHardwareKeyHandler(onAction),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CalcBox(
-                    expression = displayText,
-                    result = resultText,
-                    cursorIndex = cursorIndex,
-                    onCursorIndexChange = onUpdateCursorIndex,
-                    modifier = Modifier.weight(1.2f),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                CalcButtons(
-                    isExpanded = isExpanded,
-                    useRadians = useRadians,
-                    onToggleExpand = { isExpanded = !isExpanded },
-                    onToggleAngleUnit = onToggleAngleUnit,
-                    modifier = Modifier.fillMaxWidth(),
-                    onAction = onAction
-                )
-            }
-        }  
+            ResponsiveCalculatorLayout(
+                portraitKeypadFraction = if (isExpanded) 0.62f else 0.56f,
+                displayContent = {
+                    CalcBox(
+                        expression = displayText,
+                        result = resultText,
+                        cursorIndex = cursorIndex,
+                        onCursorIndexChange = onUpdateCursorIndex,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+                keypadContent = {
+                    CalcButtons(
+                        isExpanded = isExpanded,
+                        useRadians = useRadians,
+                        onToggleExpand = { isExpanded = !isExpanded },
+                        onToggleAngleUnit = onToggleAngleUnit,
+                        modifier = Modifier.fillMaxSize(),
+                        onAction = onAction
+                    )
+                }
+            )
+        }
     }
 }
 

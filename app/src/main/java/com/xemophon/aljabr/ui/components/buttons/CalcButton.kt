@@ -14,44 +14,59 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.xemophon.aljabr.R
 import com.xemophon.aljabr.ui.theme.Dimens
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 sealed interface CalcButtonAction {
     data class Symbol(val text: String, val formula: String = text) : CalcButtonAction
@@ -131,10 +146,11 @@ fun CalcButtonAction.getAdditionalActions(
                         CalcButtonAction.Constant("φ", Constants.PHI)
                     )
                     calcContext.isIntegration -> listOf(
-                        CalcButtonAction.Constant("∞", Constants.INF)
+                        CalcButtonAction.Constant("∞", Constants.INF),
+                        CalcButtonAction.Constant("i", Constants.I)
                     )
                     calcContext == CalcContext.COMPLEX_DIFF -> listOf(
-                        CalcButtonAction.Constant("j", Constants.I)
+                        CalcButtonAction.Constant("i", Constants.I)
                     )
                     else -> emptyList()
                 }
@@ -145,6 +161,23 @@ fun CalcButtonAction.getAdditionalActions(
                     )
                     else -> emptyList()
                 }
+                else -> emptyList()
+            }
+        }
+
+        is CalcButtonAction.Variable -> {
+            when (type) {
+                Variables.Z -> if (calcContext == CalcContext.COMPLEX_DIFF || calcContext.isIntegration) {
+                    listOf(
+                        CalcButtonAction.Variable("x", Variables.X),
+                        CalcButtonAction.Variable("y", Variables.Y)
+                    )
+                } else emptyList()
+                Variables.P -> listOf(CalcButtonAction.Variable("s", Variables.S))
+                Variables.S -> listOf(CalcButtonAction.Variable("p", Variables.P))
+                Variables.X -> if (calcContext == CalcContext.BDE) {
+                    listOf(CalcButtonAction.Variable("t", Variables.T))
+                } else emptyList()
                 else -> emptyList()
             }
         }
@@ -182,12 +215,12 @@ fun CalcButtonAction.getAdditionalActions(
 
 enum class ScientificType { SQRT, SIN, COS, TAN, LOG, ASIN, ACOS, ATAN, SINH, COSH, TANH, ASINH, ACOSH, ATANH, LN, FACTORIAL, ABS }
 
-enum class Constants { PI, I, PHI, E, INF}
-enum class Variables { X, Y, Z, ZC, T, S}
+enum class Constants { PI, I, PHI, E, INF }
+enum class Variables { X, Y, Z, ZC, T, S, P, A }
 enum class Misc { PRIME }
 enum class Parameter { N }
 enum class LimitType { FINITE, INFINITE }
-enum class IntegralType { DEFINITE, INDEFINITE, ARC, XSURF, YSURF, XVOL, YVOL, DOUBLE, NDOUBLE, CURVET1, CURVET2  }
+enum class IntegralType { DEFINITE, INDEFINITE, DOUBLE, NDOUBLE }
 
 val NumberButtonGrid : List<List<CalcButtonAction>> = listOf(
     listOf(
@@ -387,15 +420,95 @@ val SingleVariableGrid : List<List<CalcButtonAction>> = listOf(
     )
 )
 
+val BdePrimaryGrid : List<List<CalcButtonAction>> = listOf(
+    listOf(
+        CalcButtonAction.Variable("y", Variables.Y),
+        CalcButtonAction.Misc("'", Misc.PRIME),
+        CalcButtonAction.Variable("x", Variables.X),
+        CalcButtonAction.Clear
+    ),
+    listOf(
+        CalcButtonAction.Symbol("( )"),
+        CalcButtonAction.Symbol("^"),
+        CalcButtonAction.Variable("t", Variables.T),
+        CalcButtonAction.Symbol("÷", "/")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("7"),
+        CalcButtonAction.Symbol("8"),
+        CalcButtonAction.Symbol("9"),
+        CalcButtonAction.Symbol("×", "*")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("4"),
+        CalcButtonAction.Symbol("5"),
+        CalcButtonAction.Symbol("6"),
+        CalcButtonAction.Symbol("-")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("1"),
+        CalcButtonAction.Symbol("2"),
+        CalcButtonAction.Symbol("3"),
+        CalcButtonAction.Symbol("+")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("0"),
+        CalcButtonAction.Symbol("."),
+        CalcButtonAction.Backspace(R.drawable.backspace),
+        CalcButtonAction.Symbol("=", "=")
+    )
+)
+
+val BdeSecondaryGrid : List<List<CalcButtonAction>> = listOf(
+    listOf(
+        CalcButtonAction.Scientific("sin", ScientificType.SIN),
+        CalcButtonAction.Scientific("cos", ScientificType.COS),
+        CalcButtonAction.Scientific("tan", ScientificType.TAN),
+        CalcButtonAction.Scientific("ln", ScientificType.LN)
+    ),
+    listOf(
+        CalcButtonAction.Scientific("√", ScientificType.SQRT),
+        CalcButtonAction.Constant("e", Constants.E),
+        CalcButtonAction.Constant("π", Constants.PI),
+        CalcButtonAction.Symbol("^")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("7"),
+        CalcButtonAction.Symbol("8"),
+        CalcButtonAction.Symbol("9"),
+        CalcButtonAction.Symbol("÷", "/")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("4"),
+        CalcButtonAction.Symbol("5"),
+        CalcButtonAction.Symbol("6"),
+        CalcButtonAction.Symbol("×", "*")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("1"),
+        CalcButtonAction.Symbol("2"),
+        CalcButtonAction.Symbol("3"),
+        CalcButtonAction.Symbol("-")
+    ),
+    listOf(
+        CalcButtonAction.Symbol("0"),
+        CalcButtonAction.Symbol("."),
+        CalcButtonAction.Backspace(R.drawable.backspace),
+        CalcButtonAction.Symbol("+")
+    )
+)
+
 @Composable
 fun CalcButtonContent(
     action: CalcButtonAction,
     textStyle: TextStyle,
     contentColor: Color,
     iconSize: Dp = 24.dp,
-    isExpanded: Boolean = false
+    isExpanded: Boolean = false,
+    maxFontSize: TextUnit = if (isExpanded) 24.sp else 30.sp,
+    minFontSize: TextUnit = 11.sp
 ) {
-    when (action) {
+    val label = when (action) {
         is CalcButtonAction.Backspace -> {
             Icon(
                 painter = painterResource(id = action.iconRes),
@@ -403,141 +516,49 @@ fun CalcButtonContent(
                 modifier = Modifier.size(iconSize),
                 tint = contentColor
             )
+            return
         }
-
-        is CalcButtonAction.Symbol -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Misc -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Scientific -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Constant -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Integrals -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Differentiate -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.DifferentiateSingle -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.DifferentiateComplex -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Laplace -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Variable -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Parameter -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        is CalcButtonAction.Limits -> {
-            Text(
-                text = action.text,
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        CalcButtonAction.Calculate -> {
-            Text(
-                text = "=",
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        CalcButtonAction.Done -> {
-            Text(
-                text = "✔",
-                style = textStyle,
-                color = contentColor
-            )
-        }
-
-        CalcButtonAction.Graph -> {
-            Text(
-                text = "Graph",
-                style = textStyle.copy(
-                    fontSize = if (isExpanded) Dimens.GraphButtonTextSizeExpanded else Dimens.GraphButtonTextSizeStandard
-                ),
-                color = contentColor
-            )
-        }
-
-        CalcButtonAction.Clear -> {
-            Text(
-                text = "C",
-                style = textStyle,
-                color = contentColor
-            )
-        }
+        is CalcButtonAction.Symbol -> action.text
+        is CalcButtonAction.Misc -> action.text
+        is CalcButtonAction.Scientific -> action.text
+        is CalcButtonAction.Constant -> action.text
+        is CalcButtonAction.Integrals -> action.text
+        is CalcButtonAction.Differentiate -> action.text
+        is CalcButtonAction.DifferentiateSingle -> action.text
+        is CalcButtonAction.DifferentiateComplex -> action.text
+        is CalcButtonAction.Laplace -> action.text
+        is CalcButtonAction.Variable -> action.text
+        is CalcButtonAction.Parameter -> action.text
+        is CalcButtonAction.Limits -> action.text
+        CalcButtonAction.Calculate -> "="
+        CalcButtonAction.Done -> "✔"
+        CalcButtonAction.Graph -> "Graph"
+        CalcButtonAction.Clear -> "C"
     }
+
+    val effectiveMax = if (action is CalcButtonAction.Graph) {
+        if (isExpanded) Dimens.GraphButtonTextSizeExpanded else Dimens.GraphButtonTextSizeStandard
+    } else {
+        maxFontSize
+    }
+
+    Text(
+        text = label,
+        style = textStyle.copy(fontWeight = FontWeight.Bold),
+        color = contentColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = minFontSize,
+            maxFontSize = if (effectiveMax.value < minFontSize.value) minFontSize else effectiveMax,
+            stepSize = 1.sp
+        ),
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CalcButton(
     action: CalcButtonAction,
@@ -552,8 +573,22 @@ fun CalcButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     var showPopup by remember { mutableStateOf(false) }
+    var didRepeatBackspace by remember { mutableStateOf(false) }
 
     val extraActions = remember(action, calcContext) { action.getAdditionalActions(calcContext) }
+    val supportsRepeatDelete = action is CalcButtonAction.Backspace && extraActions.isEmpty()
+    val currentOnClick by rememberUpdatedState(onClick)
+
+    LaunchedEffect(isPressed, supportsRepeatDelete) {
+        if (isPressed && supportsRepeatDelete) {
+            delay(380.milliseconds)
+            didRepeatBackspace = true
+            while (true) {
+                currentOnClick()
+                delay(65.milliseconds)
+            }
+        }
+    }
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1f,
@@ -577,15 +612,10 @@ fun CalcButton(
         label = "ContentColor"
     )
 
-    val textStyle =
-        if (isExpanded) MaterialTheme.typography.labelLarge else MaterialTheme.typography.displaySmall
-    val targetIconSize = if (isExpanded) Dimens.ButtonIconSizeExpanded else Dimens.ButtonIconSizeStandard
-    val animatedIconSize by animateDpAsState(
-        targetValue = targetIconSize,
-        label = "IconSize"
-    )
+    val density = LocalDensity.current
+    val popupMarginPx = remember(density) { with(density) { 12.dp.roundToPx() } }
 
-    Box(
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .graphicsLayer {
@@ -597,20 +627,32 @@ fun CalcButton(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(),
-                onClick = onClick,
-                onLongClick = {
-                    if (extraActions.isNotEmpty()) {
-                        showPopup = true
+                onClick = {
+                    if (didRepeatBackspace) {
+                        didRepeatBackspace = false
+                    } else {
+                        onClick()
                     }
+                },
+                onLongClick = if (extraActions.isNotEmpty()) {
+                    { showPopup = true }
+                } else {
+                    null
                 }
             )
     ) {
+        val minDim = minOf(maxWidth, maxHeight)
+        val dotSize = (minDim * 0.09f).coerceIn(4.dp, 6.dp)
+        val dotPadding = (minDim * 0.12f).coerceIn(4.dp, 8.dp)
+        val dynamicIconSize = (minDim * if (isExpanded) 0.42f else 0.46f).coerceIn(18.dp, 34.dp)
+        val dynamicMaxFontSp = (minDim.value * if (isExpanded) 0.44f else 0.46f).coerceIn(13f, 32f).sp
+
         if (extraActions.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp)
-                    .size(6.dp)
+                    .padding(top = dotPadding, end = dotPadding)
+                    .size(dotSize)
                     .background(
                         color = animatedContentColor.copy(alpha = 0.6f),
                         shape = CircleShape
@@ -620,15 +662,17 @@ fun CalcButton(
 
         CalcButtonContent(
             action = action,
-            textStyle = textStyle,
+            textStyle = MaterialTheme.typography.titleLarge,
             contentColor = animatedContentColor,
-            iconSize = animatedIconSize,
-            isExpanded = isExpanded
+            iconSize = dynamicIconSize,
+            isExpanded = isExpanded,
+            maxFontSize = dynamicMaxFontSp,
+            minFontSize = 11.sp
         )
 
         if (showPopup && extraActions.isNotEmpty()) {
             Popup(
-                popupPositionProvider = remember {
+                popupPositionProvider = remember(popupMarginPx) {
                     object : PopupPositionProvider {
                         override fun calculatePosition(
                             anchorBounds: IntRect,
@@ -636,19 +680,14 @@ fun CalcButton(
                             layoutDirection: LayoutDirection,
                             popupContentSize: IntSize
                         ): IntOffset {
-                            val margin = 16 // Margin in pixels from screen edges
-
-                            // Try positioning above anchor
-                            var y = anchorBounds.top - popupContentSize.height - margin
-                            if (y < margin) {
-                                // If too close to top edge, flip to below anchor
-                                y = anchorBounds.bottom + margin
+                            var y = anchorBounds.top - popupContentSize.height - popupMarginPx
+                            if (y < popupMarginPx) {
+                                y = anchorBounds.bottom + popupMarginPx
                             }
 
-                            // Center horizontally over anchor
                             val preferredX = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-                            val maxX = windowSize.width - popupContentSize.width - margin
-                            val x = preferredX.coerceIn(margin, maxOf(margin, maxX))
+                            val maxX = windowSize.width - popupContentSize.width - popupMarginPx
+                            val x = preferredX.coerceIn(popupMarginPx, maxOf(popupMarginPx, maxX))
 
                             return IntOffset(x, y)
                         }
@@ -667,16 +706,18 @@ fun CalcButton(
                     tonalElevation = 6.dp,
                     shadowElevation = 8.dp
                 ) {
-                    Row(
+                    FlowRow(
+                        maxItemsInEachRow = 3,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(8.dp)
                     ) {
                         extraActions.forEach { extraAction ->
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(width = 80.dp, height = 68.dp) //Controls the button size
+                                    .widthIn(min = 60.dp, max = 80.dp)
+                                    .height(56.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.secondaryContainer)
                                     .clickable {
@@ -686,10 +727,12 @@ fun CalcButton(
                             ) {
                                 CalcButtonContent(
                                     action = extraAction,
-                                    textStyle = MaterialTheme.typography.labelLarge,
+                                    textStyle = MaterialTheme.typography.titleLarge,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    iconSize = 40.dp,
-                                    isExpanded = true
+                                    iconSize = 26.dp,
+                                    isExpanded = true,
+                                    maxFontSize = 22.sp,
+                                    minFontSize = 12.sp
                                 )
                             }
                         }

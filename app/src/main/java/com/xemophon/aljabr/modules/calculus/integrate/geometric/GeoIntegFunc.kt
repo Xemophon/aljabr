@@ -1,9 +1,52 @@
 package com.xemophon.aljabr.modules.calculus.integrate.geometric
 
 import com.xemophon.aljabr.data.SymjaUtils
+import com.xemophon.aljabr.modules.algebra.complex.ComplexFuncs
 import com.xemophon.aljabr.modules.basic.CalcFuncs
-import com.xemophon.aljabr.ui.components.buttons.IntegralType
 import org.matheclipse.core.eval.ExprEvaluator
+
+enum class GeoIntegMode(val title: String) {
+    LINE_1("Line I (ds)"),
+    LINE_2("Line II (dx, dy)"),
+    COMPLEX_LINE("Complex ∫f(z)dz")
+}
+
+enum class Line1CurveType(val title: String) {
+    EXPLICIT("y = g(x)"),
+    PARAMETRIC("Parametric"),
+    POLYGONAL("Polygonal")
+}
+
+enum class Line2Method(val title: String) {
+    EXPLICIT("y = g(x)"),
+    PARAMETRIC("Parametric"),
+    POLYGONAL("Polygonal"),
+    GREEN("Green's")
+}
+
+enum class GreenContourType(val title: String) {
+    CIRCLE("Circle"),
+    SHIFTED_CIRCLE("Shifted Circle"),
+    ELLIPSE("Ellipse"),
+    POLYGON("Polygon")
+}
+
+enum class ComplexIntegralMethod(val title: String) {
+    PARAMETRIC("Parametric"),
+    NEWTON_LEIBNIZ("Newton–Leibniz"),
+    CAUCHY_CIRCLE("Cauchy |z-z₀|=R")
+}
+
+data class Vertex2D(
+    val x: String = "0",
+    val y: String = "0"
+)
+
+data class GeoIntegDetail(
+    val label: String,
+    val value: String,
+    val rawValue: String? = null
+)
 
 data class GeoIntegResult(
     val modeTitle: String,
@@ -14,6 +57,7 @@ data class GeoIntegResult(
     val numericResult: String? = null,
     val rawNumericResult: String? = null,
     val formulaLatex: String = "",
+    val details: List<GeoIntegDetail> = emptyList(),
     val error: String? = null
 )
 
@@ -31,50 +75,571 @@ object GeoIntegFunc {
         }
     }
 
-    /**
-     * Calculates symbolic and numeric results for Geometric Integration modes.
-     */
-    fun calculateGeoInteg(
-        mode: GeoIntegMode,
+    // =========================================================================
+    // PDF §3.1: LINE INTEGRALS OF THE FIRST KIND  ∫_C f(x, y[, z]) ds
+    // =========================================================================
+
+    fun calculateLine1Explicit(
         fXY: String,
-        pXY: String,
-        qXY: String,
-        fXYZ: String,
-        paramX: String,
-        paramY: String,
-        upperT: String,
-        lowerT: String,
-        upperX: String,
+        yOfX: String,
         lowerX: String,
-        upperY: String,
-        lowerY: String,
-        upperZ: String,
-        lowerZ: String,
-        orderStr: String
+        upperX: String
     ): GeoIntegResult {
+        if (fXY.isBlank() || yOfX.isBlank() || lowerX.isBlank() || upperX.isBlank()) {
+            return GeoIntegResult("Line Integral I (Explicit)", symbolicResult = "Error", error = "Fill in f(x, y), y = g(x), and x bounds [a, b].")
+        }
         return try {
             SymjaUtils.evaluate { eval ->
-                when (mode) {
-                    GeoIntegMode.ARC_LINE -> calculateArcLine(eval, paramX, paramY, lowerT, upperT)
-                    GeoIntegMode.SCALAR_LINE -> calculateScalarLine(eval, fXY, paramX, paramY, lowerT, upperT)
-                    GeoIntegMode.VECTOR_LINE -> calculateVectorLine(eval, pXY, qXY, paramX, paramY, lowerT, upperT)
-                    GeoIntegMode.SURFACE -> calculateSurface(eval, fXY, lowerX, upperX, lowerY, upperY)
-                    GeoIntegMode.VOLUME -> calculateVolume(eval, fXYZ, lowerX, upperX, lowerY, upperY, lowerZ, upperZ, orderStr)
-                }
+                val f = SymjaUtils.prepareForSymja(fXY)
+                val g = SymjaUtils.prepareForSymja(yOfX)
+                val a = SymjaUtils.prepareForSymja(lowerX)
+                val b = SymjaUtils.prepareForSymja(upperX)
+
+                val dg = eval.eval("Simplify[D[$g, x]]").toString()
+                val ds = eval.eval("Simplify[Sqrt[1 + ($dg)^2]]").toString()
+                val fSub = eval.eval("Simplify[ReplaceAll[$f, y -> ($g)]]").toString()
+                val integrand = eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString()
+
+                val indefCmd = "Simplify[Integrate[$integrand, x]]"
+                val symCmd = "Simplify[Integrate[$integrand, {x, $a, $b}]]"
+                val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerX)}}^{${SymjaUtils.toLaTeX(upperX)}} f(x, g(x))\\sqrt{1 + [g'(x)]^2}\\,dx"
+
+                val tuple = evaluateAntiAndSymbolicAndNumeric(
+                    eval = eval,
+                    indefCmd = indefCmd,
+                    symCmd = symCmd,
+                    integrand = integrand,
+                    boundsList = listOf("x" to (a to b)),
+                    lowerBoundLatex = SymjaUtils.toLaTeX(lowerX),
+                    upperBoundLatex = SymjaUtils.toLaTeX(upperX)
+                )
+
+                GeoIntegResult(
+                    modeTitle = "Line Integral I — Explicit y = g(x)",
+                    antiDerivativeResult = tuple.antiDeriv,
+                    rawAntiDerivative = tuple.rawAnti,
+                    symbolicResult = tuple.symRes,
+                    rawSymbolicResult = tuple.rawSym,
+                    numericResult = tuple.numRes,
+                    rawNumericResult = tuple.rawNum,
+                    formulaLatex = formulaLatex,
+                    details = listOf(
+                        GeoIntegDetail("Arc element ds", "${SymjaUtils.formatResult(ds)} dx", ds)
+                    )
+                )
             }
         } catch (e: Exception) {
-            GeoIntegResult(
-                modeTitle = mode.title,
-                symbolicResult = "Error",
-                error = e.message ?: "Calculation failed"
-            )
+            GeoIntegResult("Line Integral I (Explicit)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
+        }
+    }
+
+    fun calculateLine1Parametric(
+        fExpr: String,
+        paramX: String,
+        paramY: String,
+        paramZ: String = "",
+        lowerT: String,
+        upperT: String
+    ): GeoIntegResult {
+        if (fExpr.isBlank() || paramX.isBlank() || paramY.isBlank() || lowerT.isBlank() || upperT.isBlank()) {
+            return GeoIntegResult("Line Integral I (Parametric)", symbolicResult = "Error", error = "Fill in f, x(t), y(t), and t bounds [α, β].")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val f = SymjaUtils.prepareForSymja(fExpr)
+                val (xt, yt) = normalizeParametricCurve(eval, paramX, paramY)
+                val zt = paramZ.trim().takeIf { it.isNotEmpty() }?.let { SymjaUtils.prepareForSymja(it) }
+                val a = SymjaUtils.prepareForSymja(lowerT)
+                val b = SymjaUtils.prepareForSymja(upperT)
+
+                val subRules = if (zt != null) {
+                    "{x -> ($xt), y -> ($yt), z -> ($zt)}"
+                } else {
+                    "{x -> ($xt), y -> ($yt)}"
+                }
+                val fSub = eval.eval("Simplify[ReplaceAll[$f, $subRules]]").toString()
+                val ds = computeSimplifiedArcElement(eval, xt, yt, zt)
+                val integrand = eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString()
+
+                val indefCmd = "Simplify[Integrate[$integrand, t]]"
+                val symCmd = "Simplify[Integrate[$integrand, {t, $a, $b}]]"
+                val formulaLatex = if (zt != null) {
+                    "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} f(x(t), y(t), z(t))\\sqrt{[x'(t)]^2 + [y'(t)]^2 + [z'(t)]^2}\\,dt"
+                } else {
+                    "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} f(x(t), y(t))\\sqrt{[x'(t)]^2 + [y'(t)]^2}\\,dt"
+                }
+
+                val tuple = evaluateAntiAndSymbolicAndNumeric(
+                    eval = eval,
+                    indefCmd = indefCmd,
+                    symCmd = symCmd,
+                    integrand = integrand,
+                    boundsList = listOf("t" to (a to b)),
+                    lowerBoundLatex = SymjaUtils.toLaTeX(lowerT),
+                    upperBoundLatex = SymjaUtils.toLaTeX(upperT)
+                )
+
+                GeoIntegResult(
+                    modeTitle = if (zt != null) "Line Integral I — 3D Parametric" else "Line Integral I — Parametric",
+                    antiDerivativeResult = tuple.antiDeriv,
+                    rawAntiDerivative = tuple.rawAnti,
+                    symbolicResult = tuple.symRes,
+                    rawSymbolicResult = tuple.rawSym,
+                    numericResult = tuple.numRes,
+                    rawNumericResult = tuple.rawNum,
+                    formulaLatex = formulaLatex,
+                    details = listOf(
+                        GeoIntegDetail("Arc element ds", "${SymjaUtils.formatResult(ds)} dt", ds)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Line Integral I (Parametric)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
+        }
+    }
+
+    fun calculateLine1Polygonal(
+        fXY: String,
+        vertices: List<Vertex2D>,
+        closedContour: Boolean = false
+    ): GeoIntegResult {
+        if (fXY.isBlank() || vertices.size < 2) {
+            return GeoIntegResult("Line Integral I (Polygonal)", symbolicResult = "Error", error = "Enter f(x, y) and at least 2 vertices.")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val f = SymjaUtils.prepareForSymja(fXY)
+                val segPairs = buildSegmentPairs(vertices, closedContour)
+                val segmentRawResults = mutableListOf<String>()
+                val details = mutableListOf<GeoIntegDetail>()
+
+                for ((idx, pair) in segPairs.withIndex()) {
+                    val (p1, p2) = pair
+                    val x1 = SymjaUtils.prepareForSymja(p1.x.ifBlank { "0" })
+                    val y1 = SymjaUtils.prepareForSymja(p1.y.ifBlank { "0" })
+                    val x2 = SymjaUtils.prepareForSymja(p2.x.ifBlank { "0" })
+                    val y2 = SymjaUtils.prepareForSymja(p2.y.ifBlank { "0" })
+
+                    val dx = "($x2) - ($x1)"
+                    val dy = "($y2) - ($y1)"
+                    val xt = "($x1) + t * ($dx)"
+                    val yt = "($y1) + t * ($dy)"
+                    val len = eval.eval("Simplify[Sqrt[($dx)^2 + ($dy)^2]]").toString()
+                    val fSub = eval.eval("Simplify[ReplaceAll[$f, {x -> ($xt), y -> ($yt)}]]").toString()
+                    val integrand = eval.eval("Simplify[Expand[($fSub) * ($len)]]").toString()
+                    val segSym = eval.eval("Simplify[Integrate[$integrand, {t, 0, 1}]]").toString()
+
+                    val effectiveSeg = if (segSym.contains("Integrate", ignoreCase = true) || segSym == "\$Failed") {
+                        eval.eval("NIntegrate[$integrand, {t, 0, 1}]").toString()
+                    } else segSym
+
+                    segmentRawResults.add(effectiveSeg)
+                    details.add(
+                        GeoIntegDetail(
+                            label = "Segment C${idx + 1}: (${p1.x}, ${p1.y}) → (${p2.x}, ${p2.y})",
+                            value = SymjaUtils.formatResult(effectiveSeg),
+                            rawValue = effectiveSeg
+                        )
+                    )
+                }
+
+                val sumRaw = eval.eval("Simplify[${segmentRawResults.joinToString(" + ") { "($it)" }}]").toString()
+                val symFormatted = SymjaUtils.formatResult(sumRaw)
+                val numVal = try {
+                    val n = SymjaUtils.calculateNumerical(sumRaw, useRadians = true, precision = 6)
+                    if (n.isNotEmpty() && n != symFormatted) n else null
+                } catch (_: Exception) { null }
+
+                GeoIntegResult(
+                    modeTitle = "Line Integral I — Polygonal Path",
+                    symbolicResult = symFormatted,
+                    rawSymbolicResult = sumRaw,
+                    numericResult = numVal,
+                    rawNumericResult = numVal,
+                    formulaLatex = "\\int_C f(x, y)\\,ds = \\sum_{j=1}^{${segPairs.size}} \\int_{C_j} f(x, y)\\,ds",
+                    details = details
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Line Integral I (Polygonal)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
+        }
+    }
+
+    // =========================================================================
+    // PDF §3.2: LINE INTEGRALS OF THE SECOND KIND  ∫_C P dx + Q dy  &  GREEN'S
+    // =========================================================================
+
+    fun calculateLine2Explicit(
+        pXY: String,
+        qXY: String,
+        yOfX: String,
+        lowerX: String,
+        upperX: String
+    ): GeoIntegResult {
+        if ((pXY.isBlank() && qXY.isBlank()) || yOfX.isBlank() || lowerX.isBlank() || upperX.isBlank()) {
+            return GeoIntegResult("Line Integral II (Explicit)", symbolicResult = "Error", error = "Fill in P(x, y), Q(x, y), y = g(x), and x bounds [a, b].")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val p = SymjaUtils.prepareForSymja(pXY.ifBlank { "0" })
+                val q = SymjaUtils.prepareForSymja(qXY.ifBlank { "0" })
+                val g = SymjaUtils.prepareForSymja(yOfX)
+                val a = SymjaUtils.prepareForSymja(lowerX)
+                val b = SymjaUtils.prepareForSymja(upperX)
+
+                val dg = eval.eval("Simplify[D[$g, x]]").toString()
+                val pSub = eval.eval("Simplify[ReplaceAll[$p, y -> ($g)]]").toString()
+                val qSub = eval.eval("Simplify[ReplaceAll[$q, y -> ($g)]]").toString()
+                val integrand = eval.eval("Simplify[TrigReduce[Expand[($pSub) + ($qSub) * ($dg)]]]").toString()
+
+                val indefCmd = "Simplify[Integrate[$integrand, x]]"
+                val symCmd = "Simplify[Integrate[$integrand, {x, $a, $b}]]"
+                val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerX)}}^{${SymjaUtils.toLaTeX(upperX)}} \\left[P(x, g(x)) + Q(x, g(x)) g'(x)\\right] dx"
+
+                val tuple = evaluateAntiAndSymbolicAndNumeric(
+                    eval = eval,
+                    indefCmd = indefCmd,
+                    symCmd = symCmd,
+                    integrand = integrand,
+                    boundsList = listOf("x" to (a to b)),
+                    lowerBoundLatex = SymjaUtils.toLaTeX(lowerX),
+                    upperBoundLatex = SymjaUtils.toLaTeX(upperX)
+                )
+
+                GeoIntegResult(
+                    modeTitle = "Line Integral II — Explicit y = g(x)",
+                    antiDerivativeResult = tuple.antiDeriv,
+                    rawAntiDerivative = tuple.rawAnti,
+                    symbolicResult = tuple.symRes,
+                    rawSymbolicResult = tuple.rawSym,
+                    numericResult = tuple.numRes,
+                    rawNumericResult = tuple.rawNum,
+                    formulaLatex = formulaLatex
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Line Integral II (Explicit)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
+        }
+    }
+
+    fun calculateLine2Parametric(
+        pXY: String,
+        qXY: String,
+        paramX: String,
+        paramY: String,
+        lowerT: String,
+        upperT: String
+    ): GeoIntegResult {
+        if ((pXY.isBlank() && qXY.isBlank()) || paramX.isBlank() || paramY.isBlank() || lowerT.isBlank() || upperT.isBlank()) {
+            return GeoIntegResult("Line Integral II (Parametric)", symbolicResult = "Error", error = "Fill in P(x, y), Q(x, y), x(t), y(t), and t bounds [α, β].")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val p = SymjaUtils.prepareForSymja(pXY.ifBlank { "0" })
+                val q = SymjaUtils.prepareForSymja(qXY.ifBlank { "0" })
+                val (xt, yt) = normalizeParametricCurve(eval, paramX, paramY)
+                val a = SymjaUtils.prepareForSymja(lowerT)
+                val b = SymjaUtils.prepareForSymja(upperT)
+
+                val dx = eval.eval("Simplify[D[$xt, t]]").toString()
+                val dy = eval.eval("Simplify[D[$yt, t]]").toString()
+                val pSub = eval.eval("Simplify[ReplaceAll[$p, {x -> ($xt), y -> ($yt)}]]").toString()
+                val qSub = eval.eval("Simplify[ReplaceAll[$q, {x -> ($xt), y -> ($yt)}]]").toString()
+
+                val integrand = eval.eval("Simplify[TrigReduce[Expand[($pSub) * ($dx) + ($qSub) * ($dy)]]]").toString()
+                val indefCmd = "Simplify[Integrate[$integrand, t]]"
+                val symCmd = "Simplify[Integrate[$integrand, {t, $a, $b}]]"
+
+                val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} \\left[P(x(t), y(t)) x'(t) + Q(x(t), y(t)) y'(t)\\right] dt"
+
+                val tuple = evaluateAntiAndSymbolicAndNumeric(
+                    eval = eval,
+                    indefCmd = indefCmd,
+                    symCmd = symCmd,
+                    integrand = integrand,
+                    boundsList = listOf("t" to (a to b)),
+                    lowerBoundLatex = SymjaUtils.toLaTeX(lowerT),
+                    upperBoundLatex = SymjaUtils.toLaTeX(upperT)
+                )
+
+                GeoIntegResult(
+                    modeTitle = "Line Integral II — Parametric",
+                    antiDerivativeResult = tuple.antiDeriv,
+                    rawAntiDerivative = tuple.rawAnti,
+                    symbolicResult = tuple.symRes,
+                    rawSymbolicResult = tuple.rawSym,
+                    numericResult = tuple.numRes,
+                    rawNumericResult = tuple.rawNum,
+                    formulaLatex = formulaLatex
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Line Integral II (Parametric)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
+        }
+    }
+
+    fun calculateLine2Polygonal(
+        pXY: String,
+        qXY: String,
+        vertices: List<Vertex2D>,
+        closedContour: Boolean = false
+    ): GeoIntegResult {
+        if ((pXY.isBlank() && qXY.isBlank()) || vertices.size < 2) {
+            return GeoIntegResult("Line Integral II (Polygonal)", symbolicResult = "Error", error = "Enter P(x, y), Q(x, y), and at least 2 vertices.")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val p = SymjaUtils.prepareForSymja(pXY.ifBlank { "0" })
+                val q = SymjaUtils.prepareForSymja(qXY.ifBlank { "0" })
+                val segPairs = buildSegmentPairs(vertices, closedContour)
+                val segmentRawResults = mutableListOf<String>()
+                val details = mutableListOf<GeoIntegDetail>()
+
+                for ((idx, pair) in segPairs.withIndex()) {
+                    val (p1, p2) = pair
+                    val x1 = SymjaUtils.prepareForSymja(p1.x.ifBlank { "0" })
+                    val y1 = SymjaUtils.prepareForSymja(p1.y.ifBlank { "0" })
+                    val x2 = SymjaUtils.prepareForSymja(p2.x.ifBlank { "0" })
+                    val y2 = SymjaUtils.prepareForSymja(p2.y.ifBlank { "0" })
+
+                    val dx = "($x2) - ($x1)"
+                    val dy = "($y2) - ($y1)"
+                    val xt = "($x1) + t * ($dx)"
+                    val yt = "($y1) + t * ($dy)"
+                    val pSub = eval.eval("Simplify[ReplaceAll[$p, {x -> ($xt), y -> ($yt)}]]").toString()
+                    val qSub = eval.eval("Simplify[ReplaceAll[$q, {x -> ($xt), y -> ($yt)}]]").toString()
+                    val integrand = eval.eval("Simplify[Expand[($pSub) * ($dx) + ($qSub) * ($dy)]]").toString()
+                    val segSym = eval.eval("Simplify[Integrate[$integrand, {t, 0, 1}]]").toString()
+
+                    val effectiveSeg = if (segSym.contains("Integrate", ignoreCase = true) || segSym == "\$Failed") {
+                        eval.eval("NIntegrate[$integrand, {t, 0, 1}]").toString()
+                    } else segSym
+
+                    segmentRawResults.add(effectiveSeg)
+                    details.add(
+                        GeoIntegDetail(
+                            label = "Segment C${idx + 1}: (${p1.x}, ${p1.y}) → (${p2.x}, ${p2.y})",
+                            value = SymjaUtils.formatResult(effectiveSeg),
+                            rawValue = effectiveSeg
+                        )
+                    )
+                }
+
+                val sumRaw = eval.eval("Simplify[${segmentRawResults.joinToString(" + ") { "($it)" }}]").toString()
+                val symFormatted = SymjaUtils.formatResult(sumRaw)
+                val numVal = try {
+                    val n = SymjaUtils.calculateNumerical(sumRaw, useRadians = true, precision = 6)
+                    if (n.isNotEmpty() && n != symFormatted) n else null
+                } catch (_: Exception) { null }
+
+                GeoIntegResult(
+                    modeTitle = if (closedContour) "Line Integral II — Closed Polygon" else "Line Integral II — Polygonal Path",
+                    symbolicResult = symFormatted,
+                    rawSymbolicResult = sumRaw,
+                    numericResult = numVal,
+                    rawNumericResult = numVal,
+                    formulaLatex = "\\int_C (P\\,dx + Q\\,dy) = \\sum_{j=1}^{${segPairs.size}} \\int_{C_j} (P\\,dx + Q\\,dy)",
+                    details = details
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Line Integral II (Polygonal)", symbolicResult = "Error", error = e.message ?: "Calculation failed")
         }
     }
 
     /**
-     * Normalizes parametric curve (x(t), y(t)): if the user entered an explicit curve
-     * using variable x instead of t (e.g., x(t) = x, y(t) = x^2), rewrites x -> t cleanly.
+     * PDF §3.2: Green's Theorem for positively oriented closed contour C:
+     *   ∮_C (P dx + Q dy) = ∬_D (∂Q/∂x - ∂P/∂y) dx dy
+     * Supports:
+     * - CIRCLE:         x² + y² = R²         (polar: x = r cos α, y = r sin α, J = r)
+     * - SHIFTED_CIRCLE: (x - x₀)² + (y - y₀)² = R² (shifted polar: x = x₀ + r cos α, y = y₀ + r sin α, J = r)
+     * - ELLIPSE:        x²/a² + y²/b² = 1    (generalized polar: x = a r cos α, y = b r sin α, J = a*b*r, r ∈ [0, 1])
+     * - POLYGON:        Closed polygon vertices P₁ → P₂ → ... → Pₖ → P₁
      */
+    fun calculateGreensTheorem(
+        pXY: String,
+        qXY: String,
+        contourType: GreenContourType,
+        radiusR: String = "1",
+        centerX0: String = "0",
+        centerY0: String = "0",
+        semiAxisA: String = "2",
+        semiAxisB: String = "1",
+        vertices: List<Vertex2D> = emptyList()
+    ): GeoIntegResult {
+        if (pXY.isBlank() && qXY.isBlank()) {
+            return GeoIntegResult("Green's Theorem", symbolicResult = "Error", error = "Enter P(x, y) and Q(x, y).")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                val p = SymjaUtils.prepareForSymja(pXY.ifBlank { "0" })
+                val q = SymjaUtils.prepareForSymja(qXY.ifBlank { "0" })
+                val dQdx = eval.eval("Simplify[D[$q, x]]").toString()
+                val dPdy = eval.eval("Simplify[D[$p, y]]").toString()
+                val curl = eval.eval("Simplify[($dQdx) - ($dPdy)]").toString()
+
+                if (contourType == GreenContourType.POLYGON) {
+                    if (vertices.size < 3) {
+                        return@evaluate GeoIntegResult("Green's Theorem (Polygon)", symbolicResult = "Error", error = "A closed polygon needs at least 3 vertices.")
+                    }
+                    val polyRes = calculateLine2Polygonal(pXY, qXY, vertices, closedContour = true)
+                    return@evaluate polyRes.copy(
+                        modeTitle = "Green's Theorem — Closed Polygon",
+                        formulaLatex = "\\oint_C (P\\,dx + Q\\,dy) = \\iint_D \\left(\\frac{\\partial Q}{\\partial x} - \\frac{\\partial P}{\\partial y}\\right) dx\\,dy",
+                        details = listOf(
+                            GeoIntegDetail("∂Q/∂x - ∂P/∂y", SymjaUtils.formatResult(curl), curl)
+                        ) + polyRes.details
+                    )
+                }
+
+                val (subX, subY, jacobian, rUpper, coordNote) = when (contourType) {
+                    GreenContourType.CIRCLE -> {
+                        val rClean = SymjaUtils.prepareForSymja(radiusR.ifBlank { "1" })
+                        CoordTransform(
+                            xExpr = "r * Cos[alpha]",
+                            yExpr = "r * Sin[alpha]",
+                            jacobian = "r",
+                            rUpper = rClean,
+                            note = "Polar: x = r cos α, y = r sin α, J = r, r ∈ [0, ${SymjaUtils.formatResult(rClean)}]"
+                        )
+                    }
+                    GreenContourType.SHIFTED_CIRCLE -> {
+                        val rClean = SymjaUtils.prepareForSymja(radiusR.ifBlank { "1" })
+                        val x0 = SymjaUtils.prepareForSymja(centerX0.ifBlank { "0" })
+                        val y0 = SymjaUtils.prepareForSymja(centerY0.ifBlank { "0" })
+                        CoordTransform(
+                            xExpr = "($x0) + r * Cos[alpha]",
+                            yExpr = "($y0) + r * Sin[alpha]",
+                            jacobian = "r",
+                            rUpper = rClean,
+                            note = "Shifted Polar: x = ${SymjaUtils.formatResult(x0)} + r cos α, y = ${SymjaUtils.formatResult(y0)} + r sin α, J = r"
+                        )
+                    }
+                    GreenContourType.ELLIPSE -> {
+                        val aClean = SymjaUtils.prepareForSymja(semiAxisA.ifBlank { "2" })
+                        val bClean = SymjaUtils.prepareForSymja(semiAxisB.ifBlank { "1" })
+                        CoordTransform(
+                            xExpr = "($aClean) * r * Cos[alpha]",
+                            yExpr = "($bClean) * r * Sin[alpha]",
+                            jacobian = "($aClean) * ($bClean) * r",
+                            rUpper = "1",
+                            note = "Generalized Polar: x = ${SymjaUtils.formatResult(aClean)}r cos α, y = ${SymjaUtils.formatResult(bClean)}r sin α, J = a·b·r, r ∈ [0, 1]"
+                        )
+                    }
+                    GreenContourType.POLYGON -> error("Unreachable")
+                }
+
+                val curlSub = eval.eval("Simplify[ReplaceAll[$curl, {x -> ($subX), y -> ($subY)}]]").toString()
+                val integrand = eval.eval("Simplify[TrigReduce[Expand[($curlSub) * ($jacobian)]]]").toString()
+
+                val innerRes = eval.eval("Simplify[Integrate[$integrand, {r, 0, $rUpper}]]").toString()
+                val symRaw = eval.eval("Simplify[Integrate[$innerRes, {alpha, 0, 2*Pi}]]").toString()
+                val hasClosed = !symRaw.contains("Integrate", ignoreCase = true) && symRaw != "\$Failed"
+
+                val symFormatted = if (hasClosed) SymjaUtils.formatResult(symRaw) else "No closed form solution"
+                val numVal = if (hasClosed) {
+                    try {
+                        val n = SymjaUtils.calculateNumerical(symRaw, useRadians = true, precision = 6)
+                        if (n.isNotEmpty() && n != symFormatted) n else null
+                    } catch (_: Exception) { null }
+                } else {
+                    try {
+                        val n = eval.eval("NIntegrate[NIntegrate[$integrand, {r, 0, $rUpper}], {alpha, 0, 2*Pi}]").toString().toDoubleOrNull()
+                        n?.let { CalcFuncs.formatResult(it, 6) }
+                    } catch (_: Exception) { null }
+                }
+
+                GeoIntegResult(
+                    modeTitle = "Green's Theorem — ${contourType.title}",
+                    symbolicResult = symFormatted,
+                    rawSymbolicResult = if (hasClosed) symRaw else "",
+                    numericResult = numVal,
+                    rawNumericResult = numVal,
+                    formulaLatex = "\\oint_C (P\\,dx + Q\\,dy) = \\iint_D \\left(\\frac{\\partial Q}{\\partial x} - \\frac{\\partial P}{\\partial y}\\right) dx\\,dy",
+                    details = listOf(
+                        GeoIntegDetail("∂Q/∂x - ∂P/∂y", SymjaUtils.formatResult(curl), curl),
+                        GeoIntegDetail("Coordinate Transform", coordNote)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            GeoIntegResult("Green's Theorem", symbolicResult = "Error", error = e.message ?: "Green's theorem evaluation failed")
+        }
+    }
+
+    // =========================================================================
+    // PDF §2.2: COMPLEX INTEGRALS  ∫_L f(z) dz  (WRAPPED AS GeoIntegResult)
+    // =========================================================================
+
+    fun calculateComplexLineIntegral(
+        method: ComplexIntegralMethod,
+        fZ: String,
+        paramX: String,
+        paramY: String,
+        lowerT: String,
+        upperT: String,
+        z0: String,
+        z1: String,
+        radiusR: String
+    ): GeoIntegResult {
+        val cRes = when (method) {
+            ComplexIntegralMethod.PARAMETRIC ->
+                ComplexFuncs.integrateComplexParametric(fZ, paramX, paramY, lowerT, upperT)
+            ComplexIntegralMethod.NEWTON_LEIBNIZ ->
+                ComplexFuncs.integrateComplexNewtonLeibniz(fZ, z0, z1)
+            ComplexIntegralMethod.CAUCHY_CIRCLE ->
+                ComplexFuncs.integrateComplexCauchyCircle(fZ, z0, radiusR)
+        }
+
+        val details = buildList {
+            cRes.analyticNote?.let { add(GeoIntegDetail("Analysis", it)) }
+            for (pole in cRes.poles) {
+                val status = when {
+                    pole.isOnContour -> "ON contour"
+                    pole.isInside -> "INSIDE (Res = ${pole.residue ?: "?"})"
+                    else -> "OUTSIDE (excluded)"
+                }
+                val orderLabel = if (pole.order > 1) "order ${pole.order}" else "simple"
+                add(GeoIntegDetail("Pole z = ${pole.pole} ($orderLabel)", status))
+            }
+        }
+
+        return GeoIntegResult(
+            modeTitle = cRes.methodTitle,
+            antiDerivativeResult = cRes.antiDerivativeLatex,
+            symbolicResult = cRes.symbolicResult,
+            rawSymbolicResult = cRes.rawSymbolicResult,
+            numericResult = cRes.numericResult,
+            rawNumericResult = cRes.numericResult,
+            formulaLatex = cRes.formulaLatex,
+            details = details,
+            error = cRes.error
+        )
+    }
+
+    // =========================================================================
+    // INTERNAL HELPERS
+    // =========================================================================
+
+    private data class CoordTransform(
+        val xExpr: String,
+        val yExpr: String,
+        val jacobian: String,
+        val rUpper: String,
+        val note: String
+    )
+
+    private fun buildSegmentPairs(vertices: List<Vertex2D>, closed: Boolean): List<Pair<Vertex2D, Vertex2D>> {
+        val pairs = mutableListOf<Pair<Vertex2D, Vertex2D>>()
+        for (i in 0 until vertices.size - 1) {
+            pairs.add(vertices[i] to vertices[i + 1])
+        }
+        if (closed && vertices.size >= 3) {
+            pairs.add(vertices.last() to vertices.first())
+        }
+        return pairs
+    }
+
     private fun normalizeParametricCurve(
         eval: ExprEvaluator,
         paramX: String,
@@ -95,10 +660,6 @@ object GeoIntegFunc {
         return xt to yt
     }
 
-    /**
-     * Computes and simplifies the differential arc length ds/dt = Sqrt[x'(t)^2 + y'(t)^2]
-     * using TrigReduce + Simplify BEFORE integration so circular/elliptic curves integrate cleanly.
-     */
     private fun computeSimplifiedArcElement(
         eval: ExprEvaluator,
         xt: String,
@@ -117,249 +678,6 @@ object GeoIntegFunc {
         return eval.eval("Simplify[Sqrt[$dsSq]]").toString()
     }
 
-    private fun calculateArcLine(
-        eval: ExprEvaluator,
-        paramX: String,
-        paramY: String,
-        lowerT: String,
-        upperT: String
-    ): GeoIntegResult {
-        val (xt, yt) = normalizeParametricCurve(eval, paramX, paramY)
-        val a = SymjaUtils.prepareForSymja(lowerT)
-        val b = SymjaUtils.prepareForSymja(upperT)
-
-        val integrand = computeSimplifiedArcElement(eval, xt, yt)
-        val indefCmd = "Simplify[Integrate[$integrand, t]]"
-        val symCmd = "Simplify[Integrate[$integrand, {t, $a, $b}]]"
-
-        val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} \\sqrt{\\left[x'(t)\\right]^2 + \\left[y'(t)\\right]^2} \\, dt"
-
-        val (antiDeriv, rawAnti, symRes, rawSym, numRes, rawNum) = evaluateAntiAndSymbolicAndNumeric(
-            eval = eval,
-            indefCmd = indefCmd,
-            symCmd = symCmd,
-            integrand = integrand,
-            boundsList = listOf("t" to Pair(a, b)),
-            lowerBoundLatex = SymjaUtils.toLaTeX(lowerT),
-            upperBoundLatex = SymjaUtils.toLaTeX(upperT)
-        )
-
-        return GeoIntegResult(
-            modeTitle = "Arc Length Integral",
-            antiDerivativeResult = antiDeriv,
-            rawAntiDerivative = rawAnti,
-            symbolicResult = symRes,
-            rawSymbolicResult = rawSym,
-            numericResult = numRes,
-            rawNumericResult = rawNum,
-            formulaLatex = formulaLatex
-        )
-    }
-
-    /**
-     * Line Integral of the 1st Kind (PDF §3.1):
-     *   ∫_C f(x, y) ds = ∫_a^b f(x(t), y(t)) * Sqrt[x'(t)^2 + y'(t)^2] dt
-     */
-    private fun calculateScalarLine(
-        eval: ExprEvaluator,
-        fXY: String,
-        paramX: String,
-        paramY: String,
-        lowerT: String,
-        upperT: String
-    ): GeoIntegResult {
-        val f = SymjaUtils.prepareForSymja(fXY)
-        val (xt, yt) = normalizeParametricCurve(eval, paramX, paramY)
-        val a = SymjaUtils.prepareForSymja(lowerT)
-        val b = SymjaUtils.prepareForSymja(upperT)
-
-        val fSub = eval.eval("Simplify[ReplaceAll[$f, {x -> ($xt), y -> ($yt)}]]").toString()
-        val ds = computeSimplifiedArcElement(eval, xt, yt)
-        val integrand = eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString()
-        val indefCmd = "Simplify[Integrate[$integrand, t]]"
-        val symCmd = "Simplify[Integrate[$integrand, {t, $a, $b}]]"
-
-        val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} f(x(t), y(t)) \\sqrt{\\left(x'(t)\\right)^2 + \\left(y'(t)\\right)^2} \\, dt"
-
-        val (antiDeriv, rawAnti, symRes, rawSym, numRes, rawNum) = evaluateAntiAndSymbolicAndNumeric(
-            eval = eval,
-            indefCmd = indefCmd,
-            symCmd = symCmd,
-            integrand = integrand,
-            boundsList = listOf("t" to Pair(a, b)),
-            lowerBoundLatex = SymjaUtils.toLaTeX(lowerT),
-            upperBoundLatex = SymjaUtils.toLaTeX(upperT)
-        )
-
-        return GeoIntegResult(
-            modeTitle = "Scalar Line Integral",
-            antiDerivativeResult = antiDeriv,
-            rawAntiDerivative = rawAnti,
-            symbolicResult = symRes,
-            rawSymbolicResult = rawSym,
-            numericResult = numRes,
-            rawNumericResult = rawNum,
-            formulaLatex = formulaLatex
-        )
-    }
-
-    /**
-     * Line Integral of the 2nd Kind (PDF §3.2):
-     *   ∫_C P(x, y) dx + Q(x, y) dy = ∫_a^b [P(x(t), y(t))*x'(t) + Q(x(t), y(t))*y'(t)] dt
-     */
-    private fun calculateVectorLine(
-        eval: ExprEvaluator,
-        pXY: String,
-        qXY: String,
-        paramX: String,
-        paramY: String,
-        lowerT: String,
-        upperT: String
-    ): GeoIntegResult {
-        val p = SymjaUtils.prepareForSymja(pXY)
-        val q = SymjaUtils.prepareForSymja(qXY)
-        val (xt, yt) = normalizeParametricCurve(eval, paramX, paramY)
-        val a = SymjaUtils.prepareForSymja(lowerT)
-        val b = SymjaUtils.prepareForSymja(upperT)
-
-        val dx = eval.eval("Simplify[D[$xt, t]]").toString()
-        val dy = eval.eval("Simplify[D[$yt, t]]").toString()
-        val pSub = eval.eval("Simplify[ReplaceAll[$p, {x -> ($xt), y -> ($yt)}]]").toString()
-        val qSub = eval.eval("Simplify[ReplaceAll[$q, {x -> ($xt), y -> ($yt)}]]").toString()
-
-        val integrand = eval.eval("Simplify[TrigReduce[Expand[($pSub) * ($dx) + ($qSub) * ($dy)]]]").toString()
-        val indefCmd = "Simplify[Integrate[$integrand, t]]"
-        val symCmd = "Simplify[Integrate[$integrand, {t, $a, $b}]]"
-
-        val formulaLatex = "\\int_{${SymjaUtils.toLaTeX(lowerT)}}^{${SymjaUtils.toLaTeX(upperT)}} \\left[ P(x(t),y(t)) x'(t) + Q(x(t),y(t)) y'(t) \\right] dt"
-
-        val (antiDeriv, rawAnti, symRes, rawSym, numRes, rawNum) = evaluateAntiAndSymbolicAndNumeric(
-            eval = eval,
-            indefCmd = indefCmd,
-            symCmd = symCmd,
-            integrand = integrand,
-            boundsList = listOf("t" to Pair(a, b)),
-            lowerBoundLatex = SymjaUtils.toLaTeX(lowerT),
-            upperBoundLatex = SymjaUtils.toLaTeX(upperT)
-        )
-
-        return GeoIntegResult(
-            modeTitle = "Vector Line Integral",
-            antiDerivativeResult = antiDeriv,
-            rawAntiDerivative = rawAnti,
-            symbolicResult = symRes,
-            rawSymbolicResult = rawSym,
-            numericResult = numRes,
-            rawNumericResult = rawNum,
-            formulaLatex = formulaLatex
-        )
-    }
-
-    /**
-     * Surface Area of explicit surface z = f(x, y) over region R:
-     *   S = ∬_R Sqrt[1 + (df/dx)^2 + (df/dy)^2] dA
-     */
-    private fun calculateSurface(
-        eval: ExprEvaluator,
-        fXY: String,
-        lowerX: String,
-        upperX: String,
-        lowerY: String,
-        upperY: String
-    ): GeoIntegResult {
-        val f = SymjaUtils.prepareForSymja(fXY)
-        val ax = SymjaUtils.prepareForSymja(lowerX)
-        val bx = SymjaUtils.prepareForSymja(upperX)
-        val cy = SymjaUtils.prepareForSymja(lowerY)
-        val dy = SymjaUtils.prepareForSymja(upperY)
-
-        val fx = eval.eval("Simplify[D[$f, x]]").toString()
-        val fy = eval.eval("Simplify[D[$f, y]]").toString()
-        val integrand = eval.eval("Simplify[Sqrt[1 + ($fx)^2 + ($fy)^2]]").toString()
-        val indefCmd = "Simplify[Integrate[Integrate[$integrand, y], x]]"
-        val symCmd = "Simplify[Integrate[Integrate[$integrand, {y, $cy, $dy}], {x, $ax, $bx}]]"
-
-        val formulaLatex = "S = \\iint_R \\sqrt{1 + \\left(\\frac{\\partial f}{\\partial x}\\right)^2 + \\left(\\frac{\\partial f}{\\partial y}\\right)^2} \\, dA"
-
-        val (antiDeriv, rawAnti, symRes, rawSym, numRes, rawNum) = evaluateAntiAndSymbolicAndNumeric(
-            eval = eval,
-            indefCmd = indefCmd,
-            symCmd = symCmd,
-            integrand = integrand,
-            boundsList = listOf("y" to Pair(cy, dy), "x" to Pair(ax, bx))
-        )
-
-        return GeoIntegResult(
-            modeTitle = "Surface Integral",
-            antiDerivativeResult = antiDeriv,
-            rawAntiDerivative = rawAnti,
-            symbolicResult = symRes,
-            rawSymbolicResult = rawSym,
-            numericResult = numRes,
-            rawNumericResult = rawNum,
-            formulaLatex = formulaLatex
-        )
-    }
-
-    private fun calculateVolume(
-        eval: ExprEvaluator,
-        fXYZ: String,
-        lowerX: String,
-        upperX: String,
-        lowerY: String,
-        upperY: String,
-        lowerZ: String,
-        upperZ: String,
-        orderStr: String
-    ): GeoIntegResult {
-        val f = SymjaUtils.prepareForSymja(fXYZ)
-        val ax = SymjaUtils.prepareForSymja(lowerX)
-        val bx = SymjaUtils.prepareForSymja(upperX)
-        val cy = SymjaUtils.prepareForSymja(lowerY)
-        val dy = SymjaUtils.prepareForSymja(upperY)
-        val ez = SymjaUtils.prepareForSymja(lowerZ)
-        val fz = SymjaUtils.prepareForSymja(upperZ)
-
-        val boundsMap = mapOf(
-            "dx" to ("x" to Pair(ax, bx)),
-            "dy" to ("y" to Pair(cy, dy)),
-            "dz" to ("z" to Pair(ez, fz))
-        )
-
-        val diffTokens = orderStr.split(" ").filter { it.startsWith("d") }
-        val boundsList = diffTokens.mapNotNull { boundsMap[it] }
-
-        var symCmd = f
-        var indefCmd = f
-        for ((v, bounds) in boundsList) {
-            symCmd = "Integrate[$symCmd, {$v, ${bounds.first}, ${bounds.second}}]"
-            indefCmd = "Integrate[$indefCmd, $v]"
-        }
-        symCmd = "Simplify[$symCmd]"
-        indefCmd = "Simplify[$indefCmd]"
-
-        val formulaLatex = "\\iiint_R f(x,y,z) \\, dV"
-
-        val (antiDeriv, rawAnti, symRes, rawSym, numRes, rawNum) = evaluateAntiAndSymbolicAndNumeric(
-            eval = eval,
-            indefCmd = indefCmd,
-            symCmd = symCmd,
-            integrand = f,
-            boundsList = boundsList
-        )
-
-        return GeoIntegResult(
-            modeTitle = "Volume Integral",
-            antiDerivativeResult = antiDeriv,
-            rawAntiDerivative = rawAnti,
-            symbolicResult = symRes,
-            rawSymbolicResult = rawSym,
-            numericResult = numRes,
-            rawNumericResult = rawNum,
-            formulaLatex = formulaLatex
-        )
-    }
-
     private fun evaluateAntiAndSymbolicAndNumeric(
         eval: ExprEvaluator,
         indefCmd: String,
@@ -369,7 +687,6 @@ object GeoIntegFunc {
         lowerBoundLatex: String? = null,
         upperBoundLatex: String? = null
     ): Tuple6Result {
-        // 1. Anti-derivative evaluation (indefinite integral before bounds substitution)
         val rawAnti: String? = try {
             val res = eval.eval(indefCmd).toString()
             if (res.contains("Integrate", ignoreCase = true) || res == "\$Failed") null else res
@@ -388,7 +705,6 @@ object GeoIntegFunc {
             null
         }
 
-        // 2. Symbolic definite integral evaluation
         val rawSym = try {
             eval.eval(symCmd).toString()
         } catch (_: Exception) {
@@ -400,13 +716,8 @@ object GeoIntegFunc {
             !rawSym.contains("Indeterminate") &&
             !rawSym.contains("ComplexInfinity")
 
-        val symRes = if (!hasClosedForm) {
-            "No closed form solution"
-        } else {
-            SymjaUtils.formatResult(rawSym)
-        }
+        val symRes = if (!hasClosedForm) "No closed form solution" else SymjaUtils.formatResult(rawSym)
 
-        // 3. Numeric evaluation (forced decimal float)
         var rawNum: String? = null
         var numRes: String? = null
 
@@ -420,7 +731,6 @@ object GeoIntegFunc {
             } catch (_: Exception) {
             }
         } else {
-            // Fallback to NIntegrate when no symbolic closed form exists
             try {
                 var nCmd = integrand
                 for ((v, bounds) in boundsList) {
@@ -458,164 +768,4 @@ object GeoIntegFunc {
         val numRes: String?,
         val rawNum: String?
     )
-
-    /**
-     * Evaluates line integrals of 1st kind (CURVET1, PDF §3.1) and 2nd kind (CURVET2, PDF §3.2):
-     * - CURVET1:
-     *   - 2 args "f(x,y), g(x)" -> explicit y = g(x): ∫ f(x, g(x)) Sqrt[1 + g'(x)^2] dx
-     *   - 3 args "f(x,y), x(t), y(t)" -> parametric: ∫ f(x(t), y(t)) Sqrt[x'(t)^2 + y'(t)^2] dt
-     *   - 4 args "f(x,y,z), x(t), y(t), z(t)" -> 3D space curve: ∫ f(x(t),y(t),z(t)) Sqrt[x'^2+y'^2+z'^2] dt
-     * - CURVET2:
-     *   - 3 args "P(x,y), Q(x,y), g(x)" -> explicit y = g(x): ∫ (P(x,g(x)) + Q(x,g(x))*g'(x)) dx
-     *   - 4 args "P(x,y), Q(x,y), x(t), y(t)" -> parametric: ∫ (P*x'(t) + Q*y'(t)) dt
-     */
-    fun integrateCurve(
-        expression: String,
-        lower: String,
-        upper: String,
-        useRadians: Boolean = true,
-        useRationalize: Boolean = false,
-        useSimplify: Boolean = true,
-        type: IntegralType = IntegralType.CURVET1
-    ): String {
-        return try {
-            SymjaUtils.evaluate { eval ->
-                val parts = SymjaUtils.splitTopLevelCommas(expression).map { it.trim() }.filter { it.isNotEmpty() }
-                if (parts.isEmpty()) return@evaluate "Error"
-
-                val lStr = SymjaUtils.prepareForSymja(lower, useRadians)
-                val uStr = SymjaUtils.prepareForSymja(upper, useRadians)
-
-                val (integrand, intVar) = when (type) {
-                    IntegralType.CURVET1 -> when (parts.size) {
-                        2 -> {
-                            val f = SymjaUtils.prepareForSymja(parts[0], useRadians)
-                            val g = SymjaUtils.prepareForSymja(parts[1], useRadians)
-                            val dg = eval.eval("Simplify[D[$g, x]]").toString()
-                            val fSub = eval.eval("Simplify[ReplaceAll[$f, y -> ($g)]]").toString()
-                            val ds = eval.eval("Simplify[Sqrt[1 + ($dg)^2]]").toString()
-                            eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString() to "x"
-                        }
-                        3 -> {
-                            val f = SymjaUtils.prepareForSymja(parts[0], useRadians)
-                            val (xt, yt) = normalizeParametricCurve(eval, parts[1], parts[2])
-                            val fSub = eval.eval("Simplify[ReplaceAll[$f, {x -> ($xt), y -> ($yt)}]]").toString()
-                            val ds = computeSimplifiedArcElement(eval, xt, yt)
-                            eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString() to "t"
-                        }
-                        4 -> {
-                            val f = SymjaUtils.prepareForSymja(parts[0], useRadians)
-                            val xt = SymjaUtils.prepareForSymja(parts[1], useRadians)
-                            val yt = SymjaUtils.prepareForSymja(parts[2], useRadians)
-                            val zt = SymjaUtils.prepareForSymja(parts[3], useRadians)
-                            val fSub = eval.eval("Simplify[ReplaceAll[$f, {x -> ($xt), y -> ($yt), z -> ($zt)}]]").toString()
-                            val ds = computeSimplifiedArcElement(eval, xt, yt, zt)
-                            eval.eval("Simplify[TrigReduce[Expand[($fSub) * ($ds)]]]").toString() to "t"
-                        }
-                        else -> SymjaUtils.prepareForSymja(expression, useRadians) to "t"
-                    }
-                    IntegralType.CURVET2 -> when (parts.size) {
-                        3 -> {
-                            val p = SymjaUtils.prepareForSymja(parts[0], useRadians)
-                            val q = SymjaUtils.prepareForSymja(parts[1], useRadians)
-                            val g = SymjaUtils.prepareForSymja(parts[2], useRadians)
-                            val dg = eval.eval("Simplify[D[$g, x]]").toString()
-                            val pSub = eval.eval("Simplify[ReplaceAll[$p, y -> ($g)]]").toString()
-                            val qSub = eval.eval("Simplify[ReplaceAll[$q, y -> ($g)]]").toString()
-                            eval.eval("Simplify[TrigReduce[Expand[($pSub) + ($qSub) * ($dg)]]]").toString() to "x"
-                        }
-                        4 -> {
-                            val p = SymjaUtils.prepareForSymja(parts[0], useRadians)
-                            val q = SymjaUtils.prepareForSymja(parts[1], useRadians)
-                            val (xt, yt) = normalizeParametricCurve(eval, parts[2], parts[3])
-                            val dx = eval.eval("Simplify[D[$xt, t]]").toString()
-                            val dy = eval.eval("Simplify[D[$yt, t]]").toString()
-                            val pSub = eval.eval("Simplify[ReplaceAll[$p, {x -> ($xt), y -> ($yt)}]]").toString()
-                            val qSub = eval.eval("Simplify[ReplaceAll[$q, {x -> ($xt), y -> ($yt)}]]").toString()
-                            eval.eval("Simplify[TrigReduce[Expand[($pSub) * ($dx) + ($qSub) * ($dy)]]]").toString() to "t"
-                        }
-                        else -> SymjaUtils.prepareForSymja(expression, useRadians) to "t"
-                    }
-                    else -> SymjaUtils.prepareForSymja(expression, useRadians) to "t"
-                }
-
-                val core = if (useRationalize) {
-                    "Integrate[Rationalize[$integrand], {$intVar, Rationalize[$lStr], Rationalize[$uStr]}]"
-                } else {
-                    "Integrate[$integrand, {$intVar, $lStr, $uStr}]"
-                }
-                val cmd = if (useSimplify) "Simplify[$core]" else core
-                val res = eval.eval(cmd).toString()
-
-                if (res.contains("Integrate", ignoreCase = true) || res == "\$Failed") {
-                    val numRes = eval.eval("NIntegrate[$integrand, {$intVar, $lStr, $uStr}]").toString()
-                    val numVal = numRes.toDoubleOrNull()
-                    if (numVal != null && !numVal.isNaN()) {
-                        return@evaluate CalcFuncs.formatResult(numVal, 6)
-                    }
-                }
-                SymjaUtils.formatResult(res)
-            }
-        } catch (_: Exception) {
-            "Error"
-        }
-    }
-
-    /**
-     * Evaluates definite integral applications for an explicit curve y = f(x) over [a, b]:
-     * - ARC:   ∫_a^b Sqrt[1 + f'(x)^2] dx  (PDF §3.1)
-     * - XVOL:  π * ∫_a^b f(x)^2 dx
-     * - YVOL:  2π * ∫_a^b x * f(x) dx
-     * - XSURF: 2π * ∫_a^b f(x) * Sqrt[1 + f'(x)^2] dx
-     * - YSURF: 2π * ∫_a^b x * Sqrt[1 + f'(x)^2] dx
-     */
-    fun integrateApplication(
-        expression: String,
-        lower: String,
-        upper: String,
-        useRadians: Boolean = true,
-        useRationalize: Boolean = false,
-        useSimplify: Boolean = true,
-        type: IntegralType = IntegralType.ARC
-    ): String {
-        return try {
-            SymjaUtils.evaluate { eval ->
-                val f = SymjaUtils.prepareForSymja(expression, useRadians)
-                val lStr = SymjaUtils.prepareForSymja(lower, useRadians)
-                val uStr = SymjaUtils.prepareForSymja(upper, useRadians)
-
-                val df = eval.eval("Simplify[D[$f, x]]").toString()
-                val ds = eval.eval("Simplify[Sqrt[1 + ($df)^2]]").toString()
-
-                val integrand = when (type) {
-                    IntegralType.ARC -> ds
-                    IntegralType.XVOL -> "Pi * ($f)^2"
-                    IntegralType.YVOL -> "2 * Pi * x * ($f)"
-                    IntegralType.XSURF -> "2 * Pi * ($f) * ($ds)"
-                    IntegralType.YSURF -> "2 * Pi * x * ($ds)"
-                    else -> f
-                }
-
-                val simplifiedIntegrand = eval.eval("Simplify[$integrand]").toString()
-                val core = if (useRationalize) {
-                    "Integrate[Rationalize[$simplifiedIntegrand], {x, Rationalize[$lStr], Rationalize[$uStr]}]"
-                } else {
-                    "Integrate[$simplifiedIntegrand, {x, $lStr, $uStr}]"
-                }
-                val cmd = if (useSimplify) "Simplify[$core]" else core
-                val res = eval.eval(cmd).toString()
-
-                if (res.contains("Integrate", ignoreCase = true) || res == "\$Failed") {
-                    val numRes = eval.eval("NIntegrate[$simplifiedIntegrand, {x, $lStr, $uStr}]").toString()
-                    val numVal = numRes.toDoubleOrNull()
-                    if (numVal != null && !numVal.isNaN()) {
-                        return@evaluate CalcFuncs.formatResult(numVal, 6)
-                    }
-                }
-                SymjaUtils.formatResult(res)
-            }
-        } catch (_: Exception) {
-            "Error"
-        }
-    }
 }

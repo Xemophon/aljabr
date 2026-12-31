@@ -11,6 +11,7 @@ import com.xemophon.aljabr.modules.basic.CalcFuncs
 import com.xemophon.aljabr.data.SettingsRepository
 import com.xemophon.aljabr.data.SymjaUtils
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.input.InputConfig
 import com.xemophon.aljabr.ui.components.input.InputState
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import kotlinx.coroutines.flow.collectLatest
@@ -87,11 +88,20 @@ class ConvertorViewModel(application: Application) : AndroidViewModel(applicatio
                 secondaryCursor2 = 0
             }
 
-            is CalcButtonAction.Backspace -> handleBackspace()
-            is CalcButtonAction.Symbol -> handleSymbol(action.formula)
-            is CalcButtonAction.Scientific -> handleScientific(action)
-            is CalcButtonAction.Constant -> handleConstant(action)
-            is CalcButtonAction.Variable -> handleSymbol(action.text)
+            is CalcButtonAction.Backspace,
+            is CalcButtonAction.Symbol,
+            is CalcButtonAction.Scientific,
+            is CalcButtonAction.Constant,
+            is CalcButtonAction.Variable -> {
+                val config = if (mode == ConversionMode.NUMSYS) {
+                    InputConfig.HexOrNumeric
+                } else {
+                    InputConfig.EmptyExpression
+                }
+                updateActiveFieldValue { text, cursor ->
+                    MathInputHandler.reduce(InputState(text, cursor), action, config)
+                }
+            }
             CalcButtonAction.Calculate -> performConversion()
             else -> {}
         }
@@ -122,27 +132,21 @@ class ConvertorViewModel(application: Application) : AndroidViewModel(applicatio
         performInstantConversion()
     }
 
-    private fun handleSymbol(symbol: String) {
-        updateActiveFieldValue { text, cursor ->
-            MathInputHandler.handleSymbol(text, cursor, symbol)
-        }
-    }
-
-    private fun handleScientific(action: CalcButtonAction.Scientific) {
-        updateActiveFieldValue { text, cursor ->
-            MathInputHandler.handleScientific(text, cursor, action)
-        }
-    }
-
-    private fun handleConstant(action: CalcButtonAction.Constant) {
-        updateActiveFieldValue { text, cursor ->
-            MathInputHandler.handleConstant(text, cursor, action)
-        }
-    }
-
-    private fun handleBackspace() {
-        updateActiveFieldValue { text, cursor ->
-            MathInputHandler.handleBackspace(text, cursor)
+    fun updateCursor(field: SelectedField, subField: SubField, index: Int) {
+        selectedField = field
+        selectedSubField = subField
+        if (field == SelectedField.PRIMARY) {
+            if (subField == SubField.MAIN) {
+                primaryCursor = MathInputHandler.snapCursorToTokenBoundary(primaryValue, index)
+            } else {
+                primaryCursor2 = MathInputHandler.snapCursorToTokenBoundary(primaryValue2, index)
+            }
+        } else {
+            if (subField == SubField.MAIN) {
+                secondaryCursor = MathInputHandler.snapCursorToTokenBoundary(secondaryValue, index)
+            } else {
+                secondaryCursor2 = MathInputHandler.snapCursorToTokenBoundary(secondaryValue2, index)
+            }
         }
     }
 

@@ -336,7 +336,7 @@ fun FourierFocusOverlay(
         onNext = { viewModel.nextFocus() },
         keypadContent = {
             ShortCalcButtons(
-                modifier = Modifier.height(400.dp),
+                modifier = Modifier.fillMaxSize(),
                 gridMode = gridMode,
                 onAction = { viewModel.handleAction(it) },
                 overrides = if (gridMode == ShortGridMode.Convertor) mapOf((0 to 1) to CalcButtonAction.Done) else emptyMap()

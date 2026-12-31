@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xemophon.aljabr.data.SettingsRepository
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.input.InputConfig
+import com.xemophon.aljabr.ui.components.input.InputState
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -404,52 +406,24 @@ class DistributionsViewModel(application: Application) : AndroidViewModel(applic
     // ==========================================
     fun handleAction(action: CalcButtonAction) {
         when (action) {
-            is CalcButtonAction.Symbol -> {
-                if (action.formula == "( )" || action.formula == "()") {
-                    handleBrackets()
-                } else {
-                    handleSymbol(action.formula)
-                }
-            }
-            is CalcButtonAction.Scientific -> {
-                updateCurrentField { text ->
-                    MathInputHandler.handleScientific(text, text.length, action).text
-                }
-            }
-            is CalcButtonAction.Constant -> {
-                updateCurrentField { text ->
-                    MathInputHandler.handleConstant(text, text.length, action).text
-                }
-            }
-            is CalcButtonAction.Variable -> handleSymbol(action.text)
-            is CalcButtonAction.Clear -> handleClear()
-            is CalcButtonAction.Backspace -> handleBackspace()
             CalcButtonAction.Calculate -> calculateResult()
             CalcButtonAction.Done -> dismissFocus()
+            is CalcButtonAction.Symbol,
+            is CalcButtonAction.Scientific,
+            is CalcButtonAction.Constant,
+            is CalcButtonAction.Variable,
+            is CalcButtonAction.Clear,
+            is CalcButtonAction.Backspace -> {
+                updateCurrentField { text ->
+                    MathInputHandler.reduce(
+                        state = InputState(text, text.length),
+                        action = action,
+                        config = InputConfig.EmptyExpression
+                    ).text
+                }
+            }
             else -> {}
         }
-    }
-
-    fun handleSymbol(symbol: String) {
-        updateCurrentField { text ->
-            MathInputHandler.handleSymbol(text, text.length, symbol).text
-        }
-    }
-
-    private fun handleBrackets() {
-        updateCurrentField { text ->
-            MathInputHandler.handleBrackets(text, text.length).text
-        }
-    }
-
-    fun handleBackspace() {
-        updateCurrentField { text ->
-            MathInputHandler.handleBackspace(text, text.length).text
-        }
-    }
-
-    fun handleClear() {
-        updateCurrentField { "" }
     }
 
     private fun updateCurrentField(update: (String) -> String) {

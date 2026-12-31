@@ -128,7 +128,7 @@ fun HypothesisOverlay(
         onNext = { viewModel.nextFocus() },
         keypadContent = {
             ShortCalcButtons(
-                modifier = Modifier.height(380.dp),
+                modifier = Modifier.fillMaxSize(),
                 gridMode = ShortGridMode.Distributions,
                 onAction = { viewModel.handleAction(it) }
             )

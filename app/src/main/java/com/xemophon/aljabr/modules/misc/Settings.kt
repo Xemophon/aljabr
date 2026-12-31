@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xemophon.aljabr.BuildConfig
 import com.xemophon.aljabr.data.AppTheme
 import com.xemophon.aljabr.data.ColorSchemeType
 import com.xemophon.aljabr.data.StorageUtils
@@ -568,7 +569,7 @@ fun AboutContent(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Version 2.0",
+                text = "Version ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
@@ -598,7 +599,6 @@ fun AboutContent(
 
             val libraries = listOf(
                 "Jetpack Compose",
-                "Hilt Dependency Injection",
                 "MathEclipse",
                 "Kotlin Multiplatform LaTeX Rendering Library",
                 "Kotlin Coroutines",

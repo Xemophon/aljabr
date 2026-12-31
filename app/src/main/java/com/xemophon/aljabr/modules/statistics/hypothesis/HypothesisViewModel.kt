@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.xemophon.aljabr.data.SymjaUtils
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.input.InputConfig
+import com.xemophon.aljabr.ui.components.input.InputState
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import kotlin.math.abs
 import kotlin.math.exp
@@ -119,27 +121,28 @@ class HypothesisViewModel(application: Application) : AndroidViewModel(applicati
 
     fun handleAction(action: CalcButtonAction) {
         when (action) {
-            is CalcButtonAction.Symbol -> handleSymbol(action.formula)
-            is CalcButtonAction.Clear -> updateCurrentField { "" }
-            is CalcButtonAction.Backspace -> handleBackspace()
             CalcButtonAction.Calculate -> {
                 dismissFocus()
                 compute()
             }
             CalcButtonAction.Done -> dismissFocus()
+            is CalcButtonAction.Symbol,
+            is CalcButtonAction.Clear,
+            is CalcButtonAction.Backspace -> {
+                val config = if (currentFocus == HypothesisFocus.SAMPLE_SIZE) {
+                    InputConfig.UnsignedInteger
+                } else {
+                    InputConfig.SignedDecimal
+                }
+                updateCurrentField { text ->
+                    MathInputHandler.reduce(
+                        state = InputState(text, text.length),
+                        action = action,
+                        config = config
+                    ).text
+                }
+            }
             else -> {}
-        }
-    }
-
-    fun handleSymbol(symbol: String) {
-        updateCurrentField { text ->
-            MathInputHandler.handleSymbol(text, text.length, symbol).text
-        }
-    }
-
-    fun handleBackspace() {
-        updateCurrentField { text ->
-            MathInputHandler.handleBackspace(text, text.length).text
         }
     }
 

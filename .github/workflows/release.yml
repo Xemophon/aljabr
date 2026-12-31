@@ -24,15 +24,17 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Step 1: Downloads a copy of your app's source code into the runner container
+      # Step 1: Downloads full git history & tags so versionCode/versionName resolve accurately
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      # Step 2: Installs Java 17 (required for modern Gradle & Android Studio builds)
-      - name: Set up JDK 17
+      # Step 2: Installs Java 21 (matches gradle-daemon-jvm.properties)
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
           cache: 'gradle'
 
@@ -40,14 +42,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      # Step 4: Converts your Base64 text secret BACK into the original binary .jks file on the runner
+      # Step 4: Run unit tests before building the release APK
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest
+
+      # Step 5: Converts your Base64 text secret BACK into the original binary .jks file on the runner
       - name: Decode Keystore File
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > app/release.jks
 
-      # Step 5: Executes Gradle release build while injecting secrets as Environment Variables
+      # Step 6: Executes Gradle release build while injecting secrets as Environment Variables
       - name: Build Signed Release APK
         env:
+          VERSION_NAME: ${{ inputs.version_name || github.ref_name }}
           KEYSTORE_FILE: "release.jks"
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}

@@ -1,11 +1,5 @@
 package com.xemophon.aljabr.ui.components.screens
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,17 +27,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xemophon.aljabr.ui.components.input.MathEditableText
 import com.xemophon.aljabr.ui.theme.Dimens
 
 /**
@@ -56,21 +49,11 @@ fun InputFieldSmall(
     modifier: Modifier = Modifier,
     isReadOnly: Boolean = false,
     cursorIndex: Int = -1,
+    onCursorIndexChange: ((Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "Cursor")
-    val cursorAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 500, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "CursorAlpha"
-    )
-
     val scrollState = rememberScrollState()
-    
+
     // Auto-scroll to end when value changes if focused
     LaunchedEffect(value) {
         if (isFocused) {
@@ -85,20 +68,22 @@ fun InputFieldSmall(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = when {
                 isFocused -> MaterialTheme.colorScheme.primary
                 isReadOnly -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
         )
-        
+
         Spacer(modifier = Modifier.height(4.dp))
-        
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp, max = 80.dp)
+                .heightIn(min = 48.dp, max = 72.dp)
                 .clip(RoundedCornerShape(Dimens.ButtonCornerRadiusStandard))
                 .background(
                     when {
@@ -108,7 +93,7 @@ fun InputFieldSmall(
                     }
                 )
                 .border(
-                    width = 2.dp,
+                    width = if (isFocused) 2.dp else 1.dp,
                     color = when {
                         isFocused -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.outlineVariant
@@ -116,36 +101,33 @@ fun InputFieldSmall(
                     shape = RoundedCornerShape(Dimens.ButtonCornerRadiusStandard)
                 )
                 .then(if (!isReadOnly) Modifier.clickable { onClick() } else Modifier)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            val annotatedText = buildAnnotatedString {
-                if (!isReadOnly && isFocused && cursorIndex != -1 && (cursorIndex <= value.length)) {
-                    append(value.substring(0, cursorIndex))
-                    withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha))) {
-                        append("|")
-                    }
-                    append(value.substring(cursorIndex))
-                } else if (!isReadOnly && isFocused && cursorIndex == -1) {
-                    append(value)
-                    withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha))) {
-                        append("|")
-                    }
-                } else {
-                    append(value)
-                }
+            val effectiveCursor = if (!isReadOnly && isFocused) {
+                if (cursorIndex == -1) value.length else cursorIndex.coerceIn(0, value.length)
+            } else {
+                -1
             }
 
-            Text(
-                text = annotatedText,
+            MathEditableText(
+                text = value,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 ),
-                color = if (isReadOnly) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isReadOnly) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                cursorIndex = effectiveCursor,
+                showCursor = !isReadOnly && isFocused,
                 maxLines = 1,
+                softWrap = false,
+                onTap = if (!isReadOnly) onClick else null,
+                onCursorIndexChange = if (!isReadOnly) onCursorIndexChange else null,
                 modifier = Modifier.horizontalScroll(scrollState)
             )
         }
@@ -164,17 +146,6 @@ fun MathDataMemberBox(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "Cursor")
-    val cursorAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 500, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "CursorAlpha"
-    )
-
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -189,7 +160,7 @@ fun MathDataMemberBox(
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -200,41 +171,28 @@ fun MathDataMemberBox(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.width(8.dp))
-            val displayText = if (isSelected) {
-                buildAnnotatedString {
-                    append(value)
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha))) {
-                        append("|")
-                    }
-                }
-            } else {
-                buildAnnotatedString {
-                    if (value.isEmpty()) {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))) {
-                            append("0")
-                        }
-                    } else {
-                        append(value)
-                    }
-                }
-            }
-            Text(
-                text = displayText,
-                style = MaterialTheme.typography.titleMedium,
+            MathEditableText(
+                text = value,
+                placeholder = if (isSelected) "" else "0",
+                style = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Start),
                 color = MaterialTheme.colorScheme.onSurface,
+                placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                cursorIndex = if (isSelected) value.length else -1,
+                showCursor = isSelected,
                 maxLines = 1,
-                textAlign = TextAlign.Start
+                softWrap = false,
+                onTap = onClick
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Remove item",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

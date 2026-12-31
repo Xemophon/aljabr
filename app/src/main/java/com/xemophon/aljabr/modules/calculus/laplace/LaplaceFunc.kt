@@ -5,6 +5,27 @@ import org.matheclipse.core.eval.ExprEvaluator
 import org.matheclipse.core.interfaces.IExpr
 import kotlin.math.abs
 
+data class OperationalOdeResult(
+    val odeEquation: String,
+    val imageF: String,
+    val rawImageF: String = "",
+    val partialFractions: String? = null,
+    val solution: String,
+    val rawSolution: String = "",
+    val error: String? = null
+)
+
+data class VolterraResult(
+    val equationLatex: String,
+    val kernelImage: String,
+    val rhsImage: String,
+    val solutionImage: String,
+    val partialFractions: String? = null,
+    val solution: String,
+    val rawSolution: String = "",
+    val error: String? = null
+)
+
 object LaplaceFunc {
 
     private val STANDALONE_S_REGEX = Regex("""\bs\b""", RegexOption.IGNORE_CASE)
@@ -58,10 +79,238 @@ object LaplaceFunc {
             if (result == null || isInvalidLaplaceResult(result)) {
                 "Error"
             } else {
-                SymjaUtils.formatResult(result)
+                // PDF §6 uses p as the Laplace image variable when computing direct transform
+                val displayRaw = if (!isInverse) {
+                    result.replace(STANDALONE_S_REGEX, "p")
+                } else {
+                    result
+                }
+                SymjaUtils.formatResult(displayRaw)
             }
         } catch (_: Exception) {
             "Error"
+        }
+    }
+
+    /**
+     * PDF §6.1: Operational Method (Laplace Transform) for Cauchy problem of linear ODEs
+     * with constant coefficients up to 3rd order:
+     *   a_n y^(n) + ... + a_1 y' + a_0 y = g(t),  with y(0), y'(0), y''(0).
+     * Returns image F(p), partial fraction decomposition, and solution y(t) = L⁻¹[F(p)].
+     */
+    fun solveCauchyOdeOperational(
+        equation: String,
+        y0: String = "0",
+        dy0: String = "0",
+        d2y0: String = "0"
+    ): OperationalOdeResult {
+        if (equation.isBlank()) {
+            return OperationalOdeResult(equation, "", solution = "", error = "Enter a linear constant-coefficient ODE (e.g. y'' + 3y' + 2y = e^(-t)).")
+        }
+        return try {
+            SymjaUtils.evaluate { eval ->
+                var cleaned = SymjaUtils.prepareForSymja(equation).replace(" ", "")
+                // Normalize x -> t for time domain
+                if (!STANDALONE_T_REGEX.containsMatchIn(cleaned) && STANDALONE_X_REGEX.containsMatchIn(cleaned)) {
+                    cleaned = cleaned.replace(STANDALONE_X_REGEX, "t")
+                }
+
+                // Replace derivatives with placeholders yd3, yd2, yd1, yd0
+                val work = cleaned
+                    .replace(Regex("""y'''(?:\(t\)|\[t])?"""), "yd3")
+                    .replace(Regex("""y''(?:\(t\)|\[t])?"""), "yd2")
+                    .replace(Regex("""y'(?:\(t\)|\[t])?"""), "yd1")
+                    .replace(Regex("""\by(?:\(t\)|\[t])"""), "yd0")
+                    .replace(Regex("""\by\b"""), "yd0")
+
+                val sides = work.split(Regex("==?"), limit = 2)
+                val lhs = sides[0]
+                val rhs = if (sides.size == 2) sides[1] else "0"
+                val residual = safeEval(eval, "Expand[($lhs) - ($rhs)]") ?: return@evaluate OperationalOdeResult(
+                    equation, "", solution = "", error = "Could not parse ODE expression."
+                )
+
+                var order = 0
+                for (k in 3 downTo 1) {
+                    if (safeEval(eval, "FreeQ[$residual, yd$k]") == "False") {
+                        order = k
+                        break
+                    }
+                }
+                if (order == 0) {
+                    return@evaluate OperationalOdeResult(
+                        equation, "", solution = "", error = "No derivative (y', y'', y''') found in equation."
+                    )
+                }
+
+                val ydVars = (0..order).map { "yd$it" }
+                val coeffs = mutableListOf<String>()
+                for (k in 0..order) {
+                    val ck = safeEval(eval, "Simplify[D[$residual, yd$k]]") ?: return@evaluate OperationalOdeResult(
+                        equation, "", solution = "", error = "Failed to extract derivative coefficients."
+                    )
+                    if (ydVars.any { safeEval(eval, "FreeQ[$ck, $it]") != "True" } ||
+                        safeEval(eval, "FreeQ[$ck, t]") != "True"
+                    ) {
+                        return@evaluate OperationalOdeResult(
+                            equation, "", solution = "",
+                            error = "Operational method requires a linear ODE with constant coefficients."
+                        )
+                    }
+                    coeffs.add(ck)
+                }
+
+                val zeroRules = ydVars.joinToString(", ") { "$it -> 0" }
+                val rhsTime = safeEval(eval, "Simplify[-ReplaceAll[$residual, {$zeroRules}]]") ?: "0"
+                val linearSum = (0..order).joinToString(" + ") { "(${coeffs[it]}) * yd$it" }
+                val verify = safeEval(eval, "Simplify[Expand[($residual) - (($linearSum) - ($rhsTime))]]")
+                if (verify != "0") {
+                    return@evaluate OperationalOdeResult(
+                        equation, "", solution = "",
+                        error = "Equation is not linear in y, y', y'', y'''."
+                    )
+                }
+
+                val rhsImage = if (rhsTime == "0") "0" else {
+                    directLaplaceRaw(eval, rhsTime, "t", "s") ?: return@evaluate OperationalOdeResult(
+                        equation, "", solution = "",
+                        error = "Could not compute Laplace transform of right-hand side."
+                    )
+                }
+
+                val icVals = listOf(
+                    SymjaUtils.prepareForSymja(y0.ifBlank { "0" }),
+                    SymjaUtils.prepareForSymja(dy0.ifBlank { "0" }),
+                    SymjaUtils.prepareForSymja(d2y0.ifBlank { "0" })
+                )
+
+                val denomTerms = (0..order).map { k -> "(${coeffs[k]}) * s^$k" }
+                val denomPoly = safeEval(eval, "Expand[${denomTerms.joinToString(" + ")}]")
+                    ?: denomTerms.joinToString(" + ")
+
+                val icTerms = mutableListOf<String>()
+                for (k in 1..order) {
+                    val ck = coeffs[k]
+                    for (j in 0 until k) {
+                        val pow = k - 1 - j
+                        val icVal = icVals.getOrElse(j) { "0" }
+                        if (icVal != "0") {
+                            icTerms.add("($ck) * s^$pow * ($icVal)")
+                        }
+                    }
+                }
+                val icSum = if (icTerms.isEmpty()) "0" else icTerms.joinToString(" + ")
+
+                val fImageS = safeEval(eval, "Together[(($rhsImage) + ($icSum)) / ($denomPoly)]")
+                    ?: return@evaluate OperationalOdeResult(
+                        equation, "", solution = "", error = "Could not solve algebraic equation for F(p)."
+                    )
+
+                val pfdS = safeEval(eval, "Apart[$fImageS, s]")?.takeIf {
+                    !it.contains("Apart[") && it != fImageS
+                }
+
+                val solT = inverseLaplaceRaw(eval, fImageS, "s", "t")
+                    ?: return@evaluate OperationalOdeResult(
+                        equation,
+                        imageF = SymjaUtils.formatResult(fImageS.replace(STANDALONE_S_REGEX, "p")),
+                        rawImageF = fImageS.replace(STANDALONE_S_REGEX, "p"),
+                        partialFractions = pfdS?.let { SymjaUtils.formatResult(it.replace(STANDALONE_S_REGEX, "p")) },
+                        solution = "",
+                        error = "Found F(p), but could not compute inverse Laplace transform ℒ⁻¹[F(p)]."
+                    )
+
+                val fImageP = fImageS.replace(STANDALONE_S_REGEX, "p")
+                val pfdP = pfdS?.replace(STANDALONE_S_REGEX, "p")
+
+                OperationalOdeResult(
+                    odeEquation = equation,
+                    imageF = SymjaUtils.formatResult(fImageP),
+                    rawImageF = fImageP,
+                    partialFractions = pfdP?.let { SymjaUtils.formatResult(it) },
+                    solution = SymjaUtils.formatResult(solT),
+                    rawSolution = solT
+                )
+            }
+        } catch (e: Exception) {
+            OperationalOdeResult(equation, "", solution = "", error = e.message ?: "Operational ODE solve failed")
+        }
+    }
+
+    /**
+     * PDF §6.2: Detailed Volterra convolution integral equation solver:
+     *   a * y(t) + b * ∫_0^t k(t - τ) y(τ) dτ = f(t)
+     * Uses Borel's theorem L[k * y] = K(p) * F(p) => F(p) = R(p) / (a + b * K(p)).
+     */
+    fun solveVolterraDetailed(
+        a: String,
+        b: String,
+        kernel: String,
+        rhs: String
+    ): VolterraResult {
+        if (kernel.isBlank() || rhs.isBlank()) {
+            return VolterraResult(
+                equationLatex = "",
+                kernelImage = "",
+                rhsImage = "",
+                solutionImage = "",
+                solution = "",
+                error = "Fill in kernel k(t) and right-hand side f(t)."
+            )
+        }
+        return try {
+            val aClean = SymjaUtils.prepareForSymja(a.ifBlank { "1" })
+            val bClean = SymjaUtils.prepareForSymja(b.ifBlank { "1" })
+            // Normalize (t - tau) or (t - τ) or x -> t so users can type either k(t) or k(t-τ)
+            val normKernel = kernel.trim()
+                .replace(Regex("""\(\s*t\s*-\s*(?:tau|τ)\s*\)""", RegexOption.IGNORE_CASE), "t")
+                .replace(Regex("""t\s*-\s*(?:tau|τ)""", RegexOption.IGNORE_CASE), "t")
+                .replace(STANDALONE_X_REGEX, "t")
+            val kClean = SymjaUtils.prepareForSymja(normKernel)
+            val rhsClean = SymjaUtils.prepareForSymja(rhs.trim().replace(STANDALONE_X_REGEX, "t"))
+
+            SymjaUtils.evaluate { eval ->
+                val kImageS = directLaplaceRaw(eval, kClean, "t", "s")
+                    ?: return@evaluate VolterraResult("", "", "", "", solution = "", error = "Could not compute ℒ[k(t)].")
+                val rImageS = directLaplaceRaw(eval, rhsClean, "t", "s")
+                    ?: return@evaluate VolterraResult("", "", "", "", solution = "", error = "Could not compute ℒ[f(t)].")
+
+                val fImageS = safeEval(eval, "Together[($rImageS) / (($aClean) + ($bClean) * ($kImageS))]")
+                if (fImageS == null || isInvalidLaplaceResult(fImageS)) {
+                    return@evaluate VolterraResult("", "", "", "", solution = "", error = "Algebraic image F(p) is invalid.")
+                }
+
+                val pfdS = safeEval(eval, "Apart[$fImageS, s]")?.takeIf {
+                    !it.contains("Apart[") && it != fImageS
+                }
+
+                val solT = inverseLaplaceRaw(eval, fImageS, "s", "t")
+                if (solT == null || isInvalidLaplaceResult(solT)) {
+                    return@evaluate VolterraResult(
+                        equationLatex = "${SymjaUtils.toLaTeX(aClean)} y(t) + ${SymjaUtils.toLaTeX(bClean)} \\int_0^t k(t-\\tau) y(\\tau)\\,d\\tau = ${SymjaUtils.toLaTeX(rhsClean)}",
+                        kernelImage = SymjaUtils.formatResult(kImageS.replace(STANDALONE_S_REGEX, "p")),
+                        rhsImage = SymjaUtils.formatResult(rImageS.replace(STANDALONE_S_REGEX, "p")),
+                        solutionImage = SymjaUtils.formatResult(fImageS.replace(STANDALONE_S_REGEX, "p")),
+                        partialFractions = pfdS?.let { SymjaUtils.formatResult(it.replace(STANDALONE_S_REGEX, "p")) },
+                        solution = "",
+                        error = "Found F(p), but could not compute ℒ⁻¹[F(p)]."
+                    )
+                }
+
+                val eqLatex = "${SymjaUtils.toLaTeX(aClean)} y(t) + ${SymjaUtils.toLaTeX(bClean)} \\int_0^t (${SymjaUtils.toLaTeX(kClean)})\\big|_{t-\\tau} y(\\tau)\\,d\\tau = ${SymjaUtils.toLaTeX(rhsClean)}"
+
+                VolterraResult(
+                    equationLatex = eqLatex,
+                    kernelImage = SymjaUtils.formatResult(kImageS.replace(STANDALONE_S_REGEX, "p")),
+                    rhsImage = SymjaUtils.formatResult(rImageS.replace(STANDALONE_S_REGEX, "p")),
+                    solutionImage = SymjaUtils.formatResult(fImageS.replace(STANDALONE_S_REGEX, "p")),
+                    partialFractions = pfdS?.let { SymjaUtils.formatResult(it.replace(STANDALONE_S_REGEX, "p")) },
+                    solution = SymjaUtils.formatResult(solT),
+                    rawSolution = solT
+                )
+            }
+        } catch (e: Exception) {
+            VolterraResult("", "", "", "", solution = "", error = e.message ?: "Volterra equation solve failed")
         }
     }
 
@@ -77,28 +326,8 @@ object LaplaceFunc {
         kernel: String,
         rhs: String
     ): String {
-        return try {
-            val aClean = SymjaUtils.prepareForSymja(a.ifBlank { "1" })
-            val bClean = SymjaUtils.prepareForSymja(b.ifBlank { "1" })
-            val kClean = SymjaUtils.prepareForSymja(
-                kernel.trim().replace(STANDALONE_X_REGEX, "t")
-            )
-            val rhsClean = SymjaUtils.prepareForSymja(
-                rhs.trim().replace(STANDALONE_X_REGEX, "t")
-            )
-
-            val result = SymjaUtils.evaluate { eval ->
-                val kImage = directLaplaceRaw(eval, kClean, "t", "s") ?: return@evaluate null
-                val rImage = directLaplaceRaw(eval, rhsClean, "t", "s") ?: return@evaluate null
-                val fImage = eval.eval("Together[($rImage) / (($aClean) + ($bClean) * ($kImage))]").toString()
-                if (isInvalidLaplaceResult(fImage)) return@evaluate null
-                inverseLaplaceRaw(eval, fImage, "s", "t")
-            }
-
-            if (result == null || isInvalidLaplaceResult(result)) "Error" else SymjaUtils.formatResult(result)
-        } catch (_: Exception) {
-            "Error"
-        }
+        val detailed = solveVolterraDetailed(a, b, kernel, rhs)
+        return if (detailed.error != null || detailed.solution.isBlank()) "Error" else detailed.solution
     }
 
     internal fun directLaplaceRaw(

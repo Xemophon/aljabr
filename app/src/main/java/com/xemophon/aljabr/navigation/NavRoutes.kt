@@ -32,6 +32,7 @@ import com.xemophon.aljabr.modules.series.taylor.TaylorCalc
 import com.xemophon.aljabr.modules.statistics.hypothesis.HypothesisCalc
 import com.xemophon.aljabr.modules.statistics.descriptives.DescriptivesScreen
 import com.xemophon.aljabr.modules.statistics.distributions.DistCalc
+import com.xemophon.aljabr.modules.statistics.probability.ProbabilityCalc
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -70,6 +71,8 @@ object DescriptivesRoute
 object DistributionsRoute
 @Serializable
 object ConfidenceRoute
+@Serializable
+object ProbabilityRoute
 
 val Calculus = listOf(
     CalculatorVariant(
@@ -89,7 +92,7 @@ val Calculus = listOf(
     CalculatorVariant(
         route = IntegrateTwoDRoute,
         routeClass = IntegrateTwoDRoute::class,
-        label = "Geometric Integration",
+        label = "Line & Complex Integrals",
         icon = R.drawable.twodimens,
         content = { onOpenDrawer -> GeoIntegCalc(onOpenDrawer = onOpenDrawer) }
     ),
@@ -198,6 +201,13 @@ val ReferenceSheets = listOf(
 )
 
 val Statistics = listOf(
+    CalculatorVariant(
+        route = ProbabilityRoute,
+        routeClass = ProbabilityRoute::class,
+        label = "Probability & DRV",
+        icon = R.drawable.distributions,
+        content = { onOpenDrawer -> ProbabilityCalc(onOpenDrawer = onOpenDrawer) }
+    ),
     CalculatorVariant(
         route = DescriptivesRoute,
         routeClass = DescriptivesRoute::class,

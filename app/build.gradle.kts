@@ -1,3 +1,41 @@
+val isCI = providers.environmentVariable("CI").orNull == "true"
+
+fun getGitTag(): String {
+    val envVersion = providers.environmentVariable("VERSION_NAME").orNull?.trim()
+    if (!envVersion.isNullOrEmpty()) {
+        return envVersion.removePrefix("v")
+    }
+    return try {
+        val execOutput = providers.exec {
+            commandLine("git", "describe", "--tags", "--abbrev=0")
+            isIgnoreExitValue = true
+        }
+        if (execOutput.result.get().exitValue == 0) {
+            execOutput.standardOutput.asText.get().trim().removePrefix("v").ifEmpty { "1.0.0" }
+        } else {
+            "1.0.0"
+        }
+    } catch (_: Exception) {
+        "1.0.0"
+    }
+}
+
+fun getGitCommitCount(): Int {
+    return try {
+        val execOutput = providers.exec {
+            commandLine("git", "rev-list", "--count", "HEAD")
+            isIgnoreExitValue = true
+        }
+        if (execOutput.result.get().exitValue == 0) {
+            execOutput.standardOutput.asText.get().trim().toIntOrNull() ?: 1
+        } else {
+            1
+        }
+    } catch (_: Exception) {
+        1
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,8 +51,13 @@ android {
         minSdk = 33
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        if (isCI) {
+            versionCode = getGitCommitCount()
+            versionName = getGitTag()
+        } else {
+            versionCode = 1
+            versionName = "1.0.0"
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -22,14 +65,13 @@ android {
     signingConfigs {
         create("release") {
             // Read environment variables (used by CI/CD like GitHub Actions)
-            val keystoreFile = System.getenv("KEYSTORE_FILE")
+            val keystoreFile = providers.environmentVariable("KEYSTORE_FILE").orNull
 
-            // Removed the .exists() check and changed File() to file()
             if (!keystoreFile.isNullOrEmpty()) {
                 storeFile = file(keystoreFile)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
             }
         }
     }
@@ -44,7 +86,6 @@ android {
             )
             // Apply release signing config if available (e.g. on CI)
             // Otherwise, fall back to debug signing ONLY locally
-            val isCI = System.getenv("CI") == "true"
             val releaseSigningConfig = signingConfigs.getByName("release")
             if (releaseSigningConfig.storeFile != null) {
                 signingConfig = releaseSigningConfig
@@ -61,6 +102,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -86,7 +128,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
@@ -101,6 +142,6 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
-    implementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -11,6 +11,8 @@ import com.xemophon.aljabr.data.SettingsRepository
 import com.xemophon.aljabr.data.StorageUtils
 import com.xemophon.aljabr.modules.graphMaker.GraphGenerator
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
+import com.xemophon.aljabr.ui.components.input.InputConfig
+import com.xemophon.aljabr.ui.components.input.InputState
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -198,35 +200,23 @@ class MatrixViewModel(application: Application) : AndroidViewModel(application) 
 
     fun handleAction(action: CalcButtonAction) {
         when (action) {
-            is CalcButtonAction.Symbol -> handleSymbol(action.formula)
-            is CalcButtonAction.Scientific -> {
-                val current = matrixData.getOrElse(selectedIndex) { "" }
-                val updated = MathInputHandler.handleScientific(current, current.length, action).text
-                updateActiveElement(updated)
-            }
-            is CalcButtonAction.Constant -> {
-                val current = matrixData.getOrElse(selectedIndex) { "" }
-                val updated = MathInputHandler.handleConstant(current, current.length, action).text
-                updateActiveElement(updated)
-            }
-            is CalcButtonAction.Variable -> handleSymbol(action.text)
             is CalcButtonAction.Clear -> handleClear()
-            is CalcButtonAction.Backspace -> handleBackspace()
             CalcButtonAction.Calculate -> calculateResult()
+            is CalcButtonAction.Symbol,
+            is CalcButtonAction.Scientific,
+            is CalcButtonAction.Constant,
+            is CalcButtonAction.Variable,
+            is CalcButtonAction.Backspace -> {
+                val current = matrixData.getOrElse(selectedIndex) { "" }
+                val updated = MathInputHandler.reduce(
+                    state = InputState(current, current.length),
+                    action = action,
+                    config = InputConfig.EmptyExpression
+                ).text
+                updateActiveElement(updated)
+            }
             else -> {}
         }
-    }
-
-    fun handleSymbol(symbol: String) {
-        val current = matrixData.getOrElse(selectedIndex) { "" }
-        val updated = MathInputHandler.handleSymbol(current, current.length, symbol).text
-        updateActiveElement(updated)
-    }
-
-    fun handleBackspace() {
-        val current = matrixData.getOrElse(selectedIndex) { "" }
-        val updated = MathInputHandler.handleBackspace(current, current.length).text
-        updateActiveElement(updated)
     }
 
     private fun updateActiveElement(newValue: String) {

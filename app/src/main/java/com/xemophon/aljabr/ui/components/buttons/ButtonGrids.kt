@@ -2,24 +2,27 @@ package com.xemophon.aljabr.ui.components.buttons
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring.DampingRatioLowBouncy
 import androidx.compose.animation.core.Spring.StiffnessLow
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
@@ -37,13 +40,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xemophon.aljabr.ui.theme.Dimens
 
 @Composable
 private fun CalcButtonSheet(
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.(spacing: Dp, isCompact: Boolean) -> Unit
 ) {
     Surface(
         modifier = modifier,
@@ -53,19 +59,27 @@ private fun CalcButtonSheet(
             topRight = Dimens.LandingPageCornerRadius
         )
     ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = Dimens.PaddingNormal, vertical = Dimens.PaddingNormal),
-            verticalArrangement = Arrangement.spacedBy(Dimens.SpacingSmall),
-            content = content
-        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompact = maxHeight < 360.dp || maxWidth < 340.dp
+            val pad = if (isCompact) Dimens.PaddingCompact else Dimens.PaddingNormal
+            val spacing = if (isCompact) Dimens.SpacingCompact else Dimens.SpacingSmall
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = pad, vertical = pad),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                content(spacing, isCompact)
+            }
+        }
     }
 }
 
-sealed class ShortGridMode{
+sealed class ShortGridMode {
     data object Convertor : ShortGridMode()
     data object Polynomials : ShortGridMode()
-    data class BDE(val isSecondary: Boolean = false): ShortGridMode()
+    data class BDE(val isSecondary: Boolean = false) : ShortGridMode()
     data object Limits : ShortGridMode()
     data object Functions : ShortGridMode()
     data object Distributions : ShortGridMode()
@@ -79,29 +93,15 @@ fun ShortCalcButtons(
     overrides: Map<Pair<Int, Int>, CalcButtonAction> = emptyMap(),
     onAction: (CalcButtonAction) -> Unit,
 ) {
-    CalcButtonSheet(modifier.fillMaxHeight()) {
+    CalcButtonSheet(modifier.fillMaxHeight()) { spacing, _ ->
         val selectedGrid = when (gridMode) {
             ShortGridMode.Descriptives -> NumberButtonGrid
             ShortGridMode.Distributions -> NumberButtonGrid
-            is ShortGridMode.BDE -> if (gridMode.isSecondary) ScientificButtonsGrid else ShortButtonGrid
+            is ShortGridMode.BDE -> if (gridMode.isSecondary) BdeSecondaryGrid else BdePrimaryGrid
             else -> ShortButtonGrid
         }
 
-        val isPolyOrOde = gridMode == ShortGridMode.Polynomials || gridMode is ShortGridMode.BDE
-        if (isPolyOrOde) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingSmall)
-            ) {
-                when (gridMode) {
-                    else -> {}
-                }
-            }
-        }
-        
-        val defaultOverrides = when(gridMode) {
+        val defaultOverrides = when (gridMode) {
             ShortGridMode.Convertor -> mapOf((0 to 1) to CalcButtonAction.Constant("φ", Constants.PHI))
             ShortGridMode.Polynomials -> mapOf(
                 (0 to 0) to CalcButtonAction.Variable("x", Variables.X),
@@ -113,17 +113,7 @@ fun ShortCalcButtons(
                 (1 to 3) to CalcButtonAction.Symbol("×", "*"),
                 (0 to 3) to CalcButtonAction.Symbol("÷", "/")
             )
-            is ShortGridMode.BDE -> if(!gridMode.isSecondary) mapOf(
-                (0 to 0) to CalcButtonAction.Variable("y", Variables.Y),
-                (0 to 1) to CalcButtonAction.Misc("'", Misc.PRIME),
-                (4 to 3) to CalcButtonAction.Symbol("=", "="),
-                (3 to 3) to CalcButtonAction.Symbol("+"),
-                (2 to 3) to CalcButtonAction.Symbol("-"),
-                (1 to 3) to CalcButtonAction.Symbol("×", "*"),
-                (0 to 3) to CalcButtonAction.Symbol("÷", "/")
-            ) else mapOf(
-                (1 to 1) to CalcButtonAction.Variable("x", Variables.X),
-            )
+            is ShortGridMode.BDE -> emptyMap()
             ShortGridMode.Distributions -> mapOf(
                 (0 to 1) to CalcButtonAction.Symbol("%"),
                 (0 to 2) to CalcButtonAction.Done
@@ -131,29 +121,26 @@ fun ShortCalcButtons(
             ShortGridMode.Descriptives -> mapOf(
                 (0 to 2) to CalcButtonAction.Done
             )
-
             ShortGridMode.Functions -> mapOf(
                 (0 to 0) to CalcButtonAction.Variable("x", Variables.X),
                 (0 to 2) to CalcButtonAction.Symbol("( )"),
                 (0 to 1) to CalcButtonAction.Constant("π", Constants.PI),
                 (0 to 3) to CalcButtonAction.Symbol("^"),
             )
-
-
-
             else -> emptyMap()
         }
 
         ButtonGrid(
             gridData = selectedGrid,
             modifier = Modifier.weight(1f),
-            calcContext = when(gridMode) {
+            calcContext = when (gridMode) {
                 ShortGridMode.Polynomials -> CalcContext.POLYNOMIALS
                 ShortGridMode.Functions -> CalcContext.POLYNOMIALS
                 is ShortGridMode.BDE -> CalcContext.BDE
                 else -> CalcContext.BASIC
             },
             isExpanded = true,
+            spacing = spacing,
             onAction = onAction,
             buttonModifier = Modifier.fillMaxHeight(),
             overrides = defaultOverrides + overrides
@@ -170,32 +157,31 @@ fun CalcButtons(
     onToggleAngleUnit: () -> Unit,
     onAction: (CalcButtonAction) -> Unit
 ) {
-    val buttonAspectRatio by animateFloatAsState(
-        targetValue = if (isExpanded) Dimens.ButtonAspectRatioExpanded else Dimens.ButtonAspectRatioStandard,
-        animationSpec = spring(stiffness = StiffnessLow, dampingRatio = DampingRatioLowBouncy),
-        label = "ButtonAspectRatio"
-    )
     val transition = updateTransition(targetState = isExpanded, label = "ScientificTransition")
     val expandFraction by transition.animateFloat(
         transitionSpec = {
-            spring(stiffness = StiffnessLow, dampingRatio = 0.8f) // Slightly less bouncy
+            spring(stiffness = StiffnessLow, dampingRatio = 0.8f)
         },
         label = "ExpandFraction"
     ) { state ->
         if (state) 1f else 0f
     }
-    // We keep the old top button arrangement for the Basic Calculator button grid
-    CalcButtonSheet(modifier) {
+
+    CalcButtonSheet(modifier) { spacing, isCompact ->
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(
-                Dimens.SpacingSmall,
+                spacing,
                 Alignment.CenterHorizontally
             )
         ) {
             Button(
                 onClick = onToggleExpand,
+                contentPadding = PaddingValues(
+                    horizontal = if (isCompact) 14.dp else 20.dp,
+                    vertical = if (isCompact) 6.dp else 8.dp
+                ),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer
                 )
@@ -211,62 +197,88 @@ fun CalcButtons(
                         text = targetText,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         style = MaterialTheme.typography.labelLarge,
-                        fontSize = Dimens.TextSizeToggle
+                        fontSize = if (isCompact) 14.sp else Dimens.TextSizeToggle,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
             AnimatedVisibility(visible = isExpanded) {
                 AngleUnitSwitch(
-                    modifier = Modifier.padding(start = Dimens.SpacingSmall),
+                    modifier = Modifier.padding(start = spacing),
                     useRadians = useRadians,
                     onToggleAngleUnit = onToggleAngleUnit
                 )
             }
         }
 
-        if (expandFraction > 0f) {
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clipToBounds()
-                    .graphicsLayer { alpha = expandFraction },
-                content = {
-                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpacingSmall)) {
-                        ButtonGrid(
-                            gridData = ScientificButtonsGrid,
-                            isExpanded = true,
-                            onAction = onAction,
-                            buttonModifier = Modifier.aspectRatio(1.5f),
-                            calcContext = CalcContext.BASIC
-                        )
+        // Height-budgeted container so 5 standard rows + 2 animated scientific rows
+        // always fit cleanly inside the keypad sheet on every screen size and orientation.
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val standardRows = StandardButtonsGrid.size
+            val sciRows = ScientificButtonsGrid.size
+            val effectiveRows = standardRows + sciRows * expandFraction
+            val totalSpacing = spacing * (standardRows - 1 + sciRows * expandFraction)
+            val availableHeight = (maxHeight - totalSpacing).coerceAtLeast(160.dp)
+            val rowHeight = (availableHeight / effectiveRows)
+                .coerceIn(Dimens.KeypadRowMinHeight.coerceAtMost(availableHeight / effectiveRows), Dimens.KeypadRowMaxHeightStandard)
+            val sciRowHeight = (rowHeight * 0.9f).coerceAtLeast(32.dp)
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Bottom)
+            ) {
+                if (expandFraction > 0.01f) {
+                    Layout(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .graphicsLayer { alpha = expandFraction },
+                        content = {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                                ButtonGrid(
+                                    gridData = ScientificButtonsGrid,
+                                    modifier = Modifier.height(sciRowHeight),
+                                    isExpanded = true,
+                                    spacing = spacing,
+                                    onAction = onAction,
+                                    buttonModifier = Modifier.fillMaxHeight(),
+                                    calcContext = CalcContext.BASIC
+                                )
+                            }
+                        }
+                    ) { measurables, constraints ->
+                        val placeable = measurables.first().measure(constraints)
+                        val animatedHeight = (placeable.height * expandFraction).toInt()
+
+                        layout(placeable.width, animatedHeight) {
+                            val yOffset = animatedHeight - placeable.height
+                            placeable.placeRelative(0, yOffset)
+                        }
                     }
                 }
-            ) { measurables, constraints ->
-                val placeable = measurables.first().measure(constraints)
-                val animatedHeight = (placeable.height * expandFraction).toInt()
 
-                layout(placeable.width, animatedHeight) {
-                    val yOffset = animatedHeight - placeable.height
-                    placeable.placeRelative(0, yOffset)
-                }
+                ButtonGrid(
+                    gridData = StandardButtonsGrid,
+                    modifier = Modifier.weight(1f),
+                    isExpanded = isExpanded,
+                    spacing = spacing,
+                    onAction = onAction,
+                    buttonModifier = Modifier.fillMaxHeight(),
+                    calcContext = CalcContext.BASIC
+                )
             }
         }
-
-        ButtonGrid(
-            gridData = StandardButtonsGrid,
-            isExpanded = isExpanded,
-            onAction = onAction,
-            buttonModifier = Modifier.aspectRatio(buttonAspectRatio),
-            calcContext = CalcContext.BASIC
-        )
     }
 }
 
 sealed class AdvancedGridMode {
     data class Limits(val currentType: LimitType) : AdvancedGridMode()
     data class Integration1D(val currentType: IntegralType, val axis: String = "X") : AdvancedGridMode()
-    data class Integration2D(val currentType: IntegralType, val axis: String = "X") : AdvancedGridMode()
-    data class Integration(val currentType: IntegralType, val axis: String = "X") : AdvancedGridMode()
     data class Differentiation(val currentMode: String) : AdvancedGridMode()
     data class Laplace(val currentMode: String) : AdvancedGridMode()
     data object Taylor : AdvancedGridMode()
@@ -279,19 +291,12 @@ fun AdvancedButtonsGrid(
     gridMode: AdvancedGridMode,
     onSecondaryAction: (() -> Unit)? = null,
     onAction: (CalcButtonAction) -> Unit
-) = CalcButtonSheet(modifier) {
+) = CalcButtonSheet(modifier) { spacing, isCompact ->
     val selectedGrid = when (gridMode) {
         is AdvancedGridMode.Differentiation -> if (gridMode.currentMode == "Single") SingleVariableGrid else MultipleVariableGrid
         is AdvancedGridMode.Integration1D -> if (
             gridMode.currentType == IntegralType.DOUBLE ||
             gridMode.currentType == IntegralType.NDOUBLE
-        ) MultipleVariableGrid else SingleVariableGrid
-        is AdvancedGridMode.Integration2D -> MultipleVariableGrid
-        is AdvancedGridMode.Integration -> if (
-            gridMode.currentType == IntegralType.DOUBLE ||
-            gridMode.currentType == IntegralType.NDOUBLE ||
-            gridMode.currentType == IntegralType.CURVET1 ||
-            gridMode.currentType == IntegralType.CURVET2
         ) MultipleVariableGrid else SingleVariableGrid
         is AdvancedGridMode.Graph -> MultipleVariableGrid
         else -> SingleVariableGrid
@@ -304,25 +309,40 @@ fun AdvancedButtonsGrid(
             buttons.add {
                 Button(
                     onClick = { onSecondaryAction?.invoke() },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (isCompact) 4.dp else 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = "Graph", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Graph",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp, stepSize = 1.sp)
+                    )
                 }
             }
             buttons.add {
                 Button(
                     onClick = { onAction(CalcButtonAction.Clear) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (isCompact) 4.dp else 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = "Clear", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onError)
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onError,
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp, stepSize = 1.sp)
+                    )
                 }
             }
         }
@@ -330,17 +350,19 @@ fun AdvancedButtonsGrid(
         is AdvancedGridMode.Limits -> {
             buttons.add {
                 ModeToggleButton(
-                    label = "x→∞",
-                    isSelected = gridMode.currentType == LimitType.INFINITE,
-                    onClick = { onAction(CalcButtonAction.Limits("x → ∞", LimitType.INFINITE)) },
+                    label = "x ➔ a",
+                    isSelected = gridMode.currentType == LimitType.FINITE,
+                    isCompact = isCompact,
+                    onClick = { onAction(CalcButtonAction.Limits("Finite", LimitType.FINITE)) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             buttons.add {
                 ModeToggleButton(
-                    label = "x→a",
-                    isSelected = gridMode.currentType == LimitType.FINITE,
-                    onClick = { onAction(CalcButtonAction.Limits("x → a", LimitType.FINITE)) },
+                    label = "x ➔ ∞",
+                    isSelected = gridMode.currentType == LimitType.INFINITE,
+                    isCompact = isCompact,
+                    onClick = { onAction(CalcButtonAction.Limits("Infinity", LimitType.INFINITE)) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -351,14 +373,16 @@ fun AdvancedButtonsGrid(
                 ModeToggleButton(
                     label = "∫",
                     isSelected = gridMode.currentType == IntegralType.INDEFINITE,
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Integrals("∫", IntegralType.INDEFINITE)) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             buttons.add {
                 ModeToggleButton(
-                    label = "∫ ab",
+                    label = "∫ₐᵇ",
                     isSelected = gridMode.currentType == IntegralType.DEFINITE,
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Integrals("∫ab", IntegralType.DEFINITE)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -367,6 +391,7 @@ fun AdvancedButtonsGrid(
                 ModeToggleButton(
                     label = if (gridMode.currentType == IntegralType.DOUBLE) "∬ (${if (gridMode.axis == "X") "I" else "II"})" else "∬",
                     isSelected = gridMode.currentType == IntegralType.DOUBLE,
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Integrals("∫∫", IntegralType.DOUBLE)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -375,137 +400,8 @@ fun AdvancedButtonsGrid(
                 ModeToggleButton(
                     label = if (gridMode.currentType == IntegralType.NDOUBLE) "∬d (${if (gridMode.axis == "X") "I" else "II"})" else "∬d",
                     isSelected = gridMode.currentType == IntegralType.NDOUBLE,
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Integrals("∫∫d", IntegralType.NDOUBLE)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        is AdvancedGridMode.Integration2D -> {
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮₁",
-                    isSelected = gridMode.currentType == IntegralType.CURVET1,
-                    onClick = { onAction(CalcButtonAction.Integrals("Curve 1", IntegralType.CURVET1)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮₂",
-                    isSelected = gridMode.currentType == IntegralType.CURVET2,
-                    onClick = { onAction(CalcButtonAction.Integrals("Curve 2", IntegralType.CURVET2)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮",
-                    isSelected = gridMode.currentType == IntegralType.ARC,
-                    onClick = { onAction(CalcButtonAction.Integrals("Arc", IntegralType.ARC)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∰${if (gridMode.axis == "X") "ₓ" else "ᵧ"}",
-                    isSelected = gridMode.currentType == IntegralType.XVOL || gridMode.currentType == IntegralType.YVOL,
-                    onClick = { 
-                        val type = if (gridMode.axis == "X") IntegralType.XVOL else IntegralType.YVOL
-                        onAction(CalcButtonAction.Integrals("Vol ${gridMode.axis}", type)) 
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∯${if (gridMode.axis == "X") "ₓ" else "ᵧ"}",
-                    isSelected = gridMode.currentType == IntegralType.XSURF || gridMode.currentType == IntegralType.YSURF,
-                    onClick = { 
-                        val type = if (gridMode.axis == "X") IntegralType.XSURF else IntegralType.YSURF
-                        onAction(CalcButtonAction.Integrals("Surf ${gridMode.axis}", type)) 
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        is AdvancedGridMode.Integration -> {
-            buttons.add {
-                ModeToggleButton(
-                    label = "∫",
-                    isSelected = gridMode.currentType == IntegralType.INDEFINITE,
-                    onClick = { onAction(CalcButtonAction.Integrals("∫", IntegralType.INDEFINITE)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∫ ab",
-                    isSelected = gridMode.currentType == IntegralType.DEFINITE,
-                    onClick = { onAction(CalcButtonAction.Integrals("∫ab", IntegralType.DEFINITE)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮",
-                    isSelected = gridMode.currentType == IntegralType.ARC,
-                    onClick = { onAction(CalcButtonAction.Integrals("Arc", IntegralType.ARC)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∰${if (gridMode.axis == "X") "ₓ" else "ᵧ"}",
-                    isSelected = gridMode.currentType == IntegralType.XVOL || gridMode.currentType == IntegralType.YVOL,
-                    onClick = { 
-                        val type = if (gridMode.axis == "X") IntegralType.XVOL else IntegralType.YVOL
-                        onAction(CalcButtonAction.Integrals("Vol ${gridMode.axis}", type)) 
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∯${if (gridMode.axis == "X") "ₓ" else "ᵧ"}",
-                    isSelected = gridMode.currentType == IntegralType.XSURF || gridMode.currentType == IntegralType.YSURF,
-                    onClick = { 
-                        val type = if (gridMode.axis == "X") IntegralType.XSURF else IntegralType.YSURF
-                        onAction(CalcButtonAction.Integrals("Surf ${gridMode.axis}", type)) 
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = if (gridMode.currentType == IntegralType.DOUBLE) "∬ (${if (gridMode.axis == "X") "I" else "II"})" else "∬",
-                    isSelected = gridMode.currentType == IntegralType.DOUBLE,
-                    onClick = { onAction(CalcButtonAction.Integrals("∫∫", IntegralType.DOUBLE)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = if (gridMode.currentType == IntegralType.NDOUBLE) "∬d (${if (gridMode.axis == "X") "I" else "II"})" else "∬d",
-                    isSelected = gridMode.currentType == IntegralType.NDOUBLE,
-                    onClick = { onAction(CalcButtonAction.Integrals("∫∫d", IntegralType.NDOUBLE)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮₁",
-                    isSelected = gridMode.currentType == IntegralType.CURVET1,
-                    onClick = { onAction(CalcButtonAction.Integrals("Curve 1", IntegralType.CURVET1)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            buttons.add {
-                ModeToggleButton(
-                    label = "∮₂",
-                    isSelected = gridMode.currentType == IntegralType.CURVET2,
-                    onClick = { onAction(CalcButtonAction.Integrals("Curve 2", IntegralType.CURVET2)) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -516,6 +412,7 @@ fun AdvancedButtonsGrid(
                 ModeToggleButton(
                     label = "∂/∂x",
                     isSelected = gridMode.currentMode == "Single",
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.DifferentiateSingle("d/dx")) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -524,35 +421,41 @@ fun AdvancedButtonsGrid(
                 ModeToggleButton(
                     label = "∂/∂f",
                     isSelected = gridMode.currentMode == "Multiple",
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Differentiate("∇f")) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            buttons.add{
+            buttons.add {
                 ModeToggleButton(
                     label = "∂/∂z",
                     isSelected = gridMode.currentMode == "Complex",
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.DifferentiateComplex("Complex")) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
+
         is AdvancedGridMode.Taylor -> {
-            /* Nothing to do here */
+            /* No extra mode buttons */
         }
+
         is AdvancedGridMode.Laplace -> {
-            buttons.add{
+            buttons.add {
                 ModeToggleButton(
                     label = "ℒ",
                     isSelected = gridMode.currentMode == "Laplace",
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Laplace("Laplace")) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            buttons.add{
+            buttons.add {
                 ModeToggleButton(
                     label = "ℒ⁻¹",
                     isSelected = gridMode.currentMode == "Reverse",
+                    isCompact = isCompact,
                     onClick = { onAction(CalcButtonAction.Laplace("Reverse")) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -561,21 +464,33 @@ fun AdvancedButtonsGrid(
     }
 
     AdditionalButtons(buttons = buttons)
+
     ButtonGrid(
         gridData = selectedGrid,
+        modifier = Modifier.weight(1f),
         isExpanded = true,
+        spacing = spacing,
         onAction = onAction,
-        buttonModifier = Modifier.aspectRatio(Dimens.ButtonAspectRatioExpanded),
+        buttonModifier = Modifier.fillMaxHeight(),
         overrides = when (gridMode) {
             is AdvancedGridMode.Graph -> {
                 mapOf((6 to 3) to CalcButtonAction.Symbol("="))
             }
             is AdvancedGridMode.Differentiation -> {
-                emptyMap()
+                if (gridMode.currentMode == "Complex") {
+                    mapOf(
+                        (0 to 0) to CalcButtonAction.Variable("z", Variables.Z),
+                        (0 to 1) to CalcButtonAction.Constant("i", Constants.I),
+                        (0 to 2) to CalcButtonAction.Symbol("( )"),
+                        (0 to 3) to CalcButtonAction.Clear
+                    )
+                } else {
+                    emptyMap()
+                }
             }
             is AdvancedGridMode.Laplace -> {
                 if (gridMode.currentMode == "Reverse") {
-                    mapOf((0 to 0) to CalcButtonAction.Variable("s", Variables.S))
+                    mapOf((0 to 0) to CalcButtonAction.Variable("p", Variables.P))
                 } else {
                     mapOf((0 to 0) to CalcButtonAction.Variable("t", Variables.T))
                 }
@@ -589,7 +504,8 @@ fun AdvancedButtonsGrid(
                 else CalcContext.SINGLE_VARIABLE_INTEGRATION
             }
             is AdvancedGridMode.Differentiation -> {
-                if(gridMode.currentMode == "Complex") CalcContext.COMPLEX_DIFF else if (selectedGrid == MultipleVariableGrid) CalcContext.MULTI_VARIABLE
+                if (gridMode.currentMode == "Complex") CalcContext.COMPLEX_DIFF
+                else if (selectedGrid == MultipleVariableGrid) CalcContext.MULTI_VARIABLE
                 else CalcContext.SINGLE_VARIABLE
             }
             else -> {
@@ -605,20 +521,35 @@ private fun ModeToggleButton(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     Button(
         onClick = onClick,
+        contentPadding = PaddingValues(
+            horizontal = if (isCompact) 6.dp else 10.dp,
+            vertical = if (isCompact) 4.dp else 8.dp
+        ),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
             contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = if (isCompact) 36.dp else 40.dp)
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 11.sp,
+                maxFontSize = if (isCompact) 14.sp else 16.sp,
+                stepSize = 1.sp
+            )
+        )
     }
 }
-
 
 @Composable
 fun ButtonGrid(
@@ -626,6 +557,7 @@ fun ButtonGrid(
     modifier: Modifier = Modifier,
     calcContext: CalcContext = CalcContext.BASIC,
     isExpanded: Boolean,
+    spacing: Dp = Dimens.SpacingSmall,
     onAction: (CalcButtonAction) -> Unit,
     buttonModifier: Modifier = Modifier,
     overrides: Map<Pair<Int, Int>, CalcButtonAction> = emptyMap()
@@ -636,7 +568,7 @@ fun ButtonGrid(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(modifier),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.SpacingSmall)
+            horizontalArrangement = Arrangement.spacedBy(spacing)
         ) {
             row.forEachIndexed { colIndex, action ->
                 val baseAction = overrides[rowIndex to colIndex] ?: action
@@ -683,7 +615,9 @@ private fun AngleUnitSwitch(
                 Text(
                     text = if (useRadians) "Rad" else "Deg",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = Dimens.TextSizeSwitchLabel
+                    fontSize = Dimens.TextSizeSwitchLabel,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         )
@@ -722,7 +656,6 @@ private fun getButtonColors(action: CalcButtonAction, colorScheme: ColorScheme):
                     contentColor = colorScheme.onSecondaryContainer
                 )
 
-                // Numbers 0-9 and .
                 text.all { it.isDigit() || it == '.' } -> ButtonColorPalette(
                     containerColor = colorScheme.surfaceContainerHigh,
                     contentColor = colorScheme.onSurface

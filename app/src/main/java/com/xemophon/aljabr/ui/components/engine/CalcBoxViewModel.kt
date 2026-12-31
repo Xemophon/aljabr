@@ -14,10 +14,10 @@ import com.xemophon.aljabr.data.SymjaUtils
 import com.xemophon.aljabr.modules.basic.CalcFuncs
 import com.xemophon.aljabr.modules.graphMaker.GraphGenerator
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
-import com.xemophon.aljabr.ui.components.buttons.Constants
 import com.xemophon.aljabr.ui.components.buttons.IntegralType
 import com.xemophon.aljabr.ui.components.buttons.LimitType
-import com.xemophon.aljabr.ui.components.buttons.ScientificType
+import com.xemophon.aljabr.ui.components.input.InputConfig
+import com.xemophon.aljabr.ui.components.input.InputState
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import com.xemophon.aljabr.ui.components.screens.AnalysisResult
 import com.xemophon.aljabr.ui.components.screens.CalculusStep
@@ -37,6 +37,9 @@ class CalcBoxViewModel @JvmOverloads constructor(
 
     val isOdeConditionFocused: Boolean
         get() = isOdeConditionFocused(calculatorMode)
+
+    val isOdeParticularFocused: Boolean
+        get() = isOdeParticularFocused(calculatorMode)
 
     var precision by mutableIntStateOf(4)
         private set
@@ -122,37 +125,13 @@ class CalcBoxViewModel @JvmOverloads constructor(
         when (action) {
             is CalcButtonAction.Calculate -> calculateResult()
             is CalcButtonAction.Clear -> clearAll()
-            is CalcButtonAction.Backspace -> {
-                handleBackspace()
-                updateInstantResult()
-            }
-
-            is CalcButtonAction.Symbol -> {
-                when (action.formula) {
-                    "( )", "()" -> handleBrackets()
-                    "%" -> handlePercentage()
-                    else -> handleSymbol(action.formula)
-                }
-                updateInstantResult()
-            }
-
-            is CalcButtonAction.Scientific -> {
-                handleScientific(action)
-                updateInstantResult()
-            }
-
-            is CalcButtonAction.Constant -> {
-                handleConstant(action)
-                updateInstantResult()
-            }
-
-            is CalcButtonAction.Variable -> {
-                handleVariable(action)
-                updateInstantResult()
-            }
-
+            is CalcButtonAction.Backspace,
+            is CalcButtonAction.Symbol,
+            is CalcButtonAction.Scientific,
+            is CalcButtonAction.Constant,
+            is CalcButtonAction.Variable,
             is CalcButtonAction.Misc -> {
-                handleSymbol(action.text)
+                applyEditingAction(action)
                 updateInstantResult()
             }
 
@@ -162,27 +141,13 @@ class CalcBoxViewModel @JvmOverloads constructor(
 
             is CalcButtonAction.Integrals -> {
                 val isSameType = when (action.type) {
-                    IntegralType.XVOL, IntegralType.YVOL -> integType == IntegralType.XVOL || integType == IntegralType.YVOL
-                    IntegralType.XSURF, IntegralType.YSURF -> integType == IntegralType.XSURF || integType == IntegralType.YSURF
                     IntegralType.DOUBLE, IntegralType.NDOUBLE -> integType == IntegralType.DOUBLE || integType == IntegralType.NDOUBLE
                     else -> action.type == integType
                 }
 
-                if (isSameType && (action.type == IntegralType.XVOL || action.type == IntegralType.YVOL ||
-                            action.type == IntegralType.XSURF || action.type == IntegralType.YSURF ||
-                            action.type == IntegralType.DOUBLE || action.type == IntegralType.NDOUBLE)) {
+                if (isSameType && (action.type == IntegralType.DOUBLE || action.type == IntegralType.NDOUBLE)) {
                     integrationAxis = if (integrationAxis == "X") "Y" else "X"
-                    integType = if (action.type == IntegralType.NDOUBLE || action.type == IntegralType.DOUBLE) {
-                        action.type
-                    } else {
-                        when (integType) {
-                            IntegralType.XVOL -> IntegralType.YVOL
-                            IntegralType.YVOL -> IntegralType.XVOL
-                            IntegralType.XSURF -> IntegralType.YSURF
-                            IntegralType.YSURF -> IntegralType.XSURF
-                            else -> integType
-                        }
-                    }
+                    integType = action.type
                 } else {
                     switchIntegMode(action.type)
                 }
@@ -228,61 +193,114 @@ class CalcBoxViewModel @JvmOverloads constructor(
     }
 
     fun updateCursorIndex(index: Int) {
-        cursorIndex = index.coerceIn(0, displayText.length)
+        cursorIndex = MathInputHandler.snapCursorToTokenBoundary(displayText, index)
+        isShowingResult = false
         if (cursorIndex != -1) {
             currentFocus = CalculatorFocus.EXPRESSION
             setOdeConditionFocus(-1)
         }
     }
 
-    private fun handleSymbol(symbol: String) {
+    private fun applyEditingAction(action: CalcButtonAction) {
+        // 1. ODE boundary condition & Riccati particular solution fields
+        if (isOdeParticularFocused) {
+            val updated = MathInputHandler.reduce(
+                state = InputState(odeParticularSolution, odeParticularSolution.length),
+                action = action,
+                config = InputConfig.EmptyExpression
+            )
+            odeParticularSolution = updated.text
+            return
+        }
         if (isOdeConditionFocused) {
-            odeConditions[odeConditionFocusIndex] += symbol
+            val current = odeConditions[odeConditionFocusIndex]
+            val updated = MathInputHandler.reduce(
+                state = InputState(current, current.length),
+                action = action,
+                config = InputConfig.OdeCondition
+            )
+            odeConditions[odeConditionFocusIndex] = updated.text
             return
         }
 
+        // 2. Limits target field
         if (calculatorMode == CalculatorMode.LIMITS && currentFocus == CalculatorFocus.TARGET) {
             if (limitType == LimitType.FINITE) {
-                if (symbol.matches(Regex("[0-9.-]+"))) {
-                    targetText += symbol
-                }
+                val updated = MathInputHandler.reduce(
+                    state = InputState(targetText, targetText.length),
+                    action = action,
+                    config = InputConfig.SignedDecimal
+                )
+                targetText = updated.text
             }
             return
         }
 
+        // 3. Taylor center (target) and order fields
         if (calculatorMode == CalculatorMode.TAYLOR) {
-            if (currentFocus == CalculatorFocus.TARGET) {
-                if (symbol.matches(Regex("[0-9.-]+"))) targetText += symbol
-                return
-            }
-            if (currentFocus == CalculatorFocus.ORDER) {
-                if (symbol.matches(Regex("[0-9]+"))) orderText += symbol
-                return
-            }
-        }
-
-        if (calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) {
             when (currentFocus) {
-                CalculatorFocus.INTEG_LOWER -> {
-                    lowerLimitText += symbol
+                CalculatorFocus.TARGET -> {
+                    val updated = MathInputHandler.reduce(
+                        state = InputState(targetText, targetText.length),
+                        action = action,
+                        config = InputConfig.SignedDecimal
+                    )
+                    targetText = updated.text
                     return
                 }
-                CalculatorFocus.INTEG_UPPER -> {
-                    upperLimitText += symbol
-                    return
-                }
-                CalculatorFocus.INTEG_INNER_LOWER -> {
-                    innerLowerLimitText += symbol
-                    return
-                }
-                CalculatorFocus.INTEG_INNER_UPPER -> {
-                    innerUpperLimitText += symbol
+                CalculatorFocus.ORDER -> {
+                    val updated = MathInputHandler.reduce(
+                        state = InputState(orderText, orderText.length),
+                        action = action,
+                        config = InputConfig.UnsignedInteger
+                    )
+                    orderText = updated.text
                     return
                 }
                 else -> {}
             }
         }
 
+        // 4. Integration bound fields
+        if (calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) {
+            when (currentFocus) {
+                CalculatorFocus.INTEG_LOWER -> {
+                    lowerLimitText = MathInputHandler.reduce(
+                        state = InputState(lowerLimitText, lowerLimitText.length),
+                        action = action,
+                        config = InputConfig.EmptyExpression
+                    ).text
+                    return
+                }
+                CalculatorFocus.INTEG_UPPER -> {
+                    upperLimitText = MathInputHandler.reduce(
+                        state = InputState(upperLimitText, upperLimitText.length),
+                        action = action,
+                        config = InputConfig.EmptyExpression
+                    ).text
+                    return
+                }
+                CalculatorFocus.INTEG_INNER_LOWER -> {
+                    innerLowerLimitText = MathInputHandler.reduce(
+                        state = InputState(innerLowerLimitText, innerLowerLimitText.length),
+                        action = action,
+                        config = InputConfig.EmptyExpression
+                    ).text
+                    return
+                }
+                CalculatorFocus.INTEG_INNER_UPPER -> {
+                    innerUpperLimitText = MathInputHandler.reduce(
+                        state = InputState(innerUpperLimitText, innerUpperLimitText.length),
+                        action = action,
+                        config = InputConfig.EmptyExpression
+                    ).text
+                    return
+                }
+                else -> {}
+            }
+        }
+
+        // 5. Main expression field
         if (cursorIndex == -1) {
             cursorIndex = displayText.length
             currentFocus = CalculatorFocus.EXPRESSION
@@ -290,186 +308,24 @@ class CalcBoxViewModel @JvmOverloads constructor(
             isShowingResult = false
         }
 
-        val state = MathInputHandler.handleSymbol(
-            currentText = displayText,
-            cursorIndex = cursorIndex,
-            symbol = symbol
+        val normalizedAction = if (calculatorMode == CalculatorMode.LAPLACE && action is CalcButtonAction.Variable) {
+            val varText = if (laplaceMode == "Reverse") "s" else "t"
+            action.copy(text = varText)
+        } else {
+            action
+        }
+
+        val config = InputConfig.Default.copy(
+            clearOnNextDigit = isShowingResult && calculatorMode == CalculatorMode.STANDARD
+        )
+        val state = MathInputHandler.reduce(
+            state = InputState(displayText, cursorIndex),
+            action = normalizedAction,
+            config = config
         )
         displayText = state.text
         cursorIndex = state.cursorIndex
         isShowingResult = false
-    }
-
-    private fun insertText(toInsert: String, applyImplicitMultiplication: Boolean = false) {
-        if (cursorIndex == -1) {
-            cursorIndex = displayText.length
-            currentFocus = CalculatorFocus.EXPRESSION
-            resultText = ""
-            isShowingResult = false
-        }
-
-        val state = MathInputHandler.insertText(
-            currentText = displayText,
-            cursorIndex = cursorIndex,
-            toInsert = toInsert,
-            applyImplicitMultiplication = applyImplicitMultiplication
-        )
-        displayText = state.text
-        cursorIndex = state.cursorIndex
-    }
-
-    private fun handleBrackets() {
-        if (isOdeConditionFocused) {
-            val currentCond = odeConditions[odeConditionFocusIndex]
-            val openBrackets = currentCond.count { it == '(' }
-            val closedBrackets = currentCond.count { it == ')' }
-            val toInsert = if (openBrackets > closedBrackets && currentCond.isNotEmpty() && (currentCond.last().isDigit() || currentCond.last() == 'y' || currentCond.last() == '\'')) {
-                ")"
-            } else {
-                "("
-            }
-            odeConditions[odeConditionFocusIndex] += toInsert
-            return
-        }
-
-        if (cursorIndex == -1) {
-            cursorIndex = displayText.length
-            currentFocus = CalculatorFocus.EXPRESSION
-        }
-        val state = MathInputHandler.handleBrackets(displayText, cursorIndex)
-        displayText = state.text
-        cursorIndex = state.cursorIndex
-    }
-
-    private fun handlePercentage() {
-        if (isOdeConditionFocused) {
-            odeConditions[odeConditionFocusIndex] += "%"
-            return
-        }
-
-        if (displayText != "Error") {
-            insertText("%")
-        }
-    }
-
-    private fun handleScientific(action: CalcButtonAction.Scientific) {
-        val toInsert = when (action.type) {
-            ScientificType.SQRT -> "√("
-            ScientificType.ASIN -> "asin("
-            ScientificType.ACOS -> "acos("
-            ScientificType.ATAN -> "atan("
-            ScientificType.SINH -> "sinh("
-            ScientificType.COSH -> "cosh("
-            ScientificType.TANH -> "tanh("
-            ScientificType.ASINH -> "asinh("
-            ScientificType.ACOSH -> "acosh("
-            ScientificType.ATANH -> "atanh("
-            ScientificType.LN -> "ln("
-            ScientificType.SIN -> "sin("
-            ScientificType.COS -> "cos("
-            ScientificType.TAN -> "tan("
-            ScientificType.LOG -> "log("
-            ScientificType.ABS -> "abs("
-            else -> "${action.text.lowercase()}("
-        }
-
-        if (isOdeConditionFocused) {
-            odeConditions[odeConditionFocusIndex] += toInsert
-            return
-        }
-
-        if ((calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) && (
-                    currentFocus == CalculatorFocus.INTEG_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_UPPER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_UPPER)) {
-            when (currentFocus) {
-                CalculatorFocus.INTEG_LOWER -> lowerLimitText += toInsert
-                CalculatorFocus.INTEG_UPPER -> upperLimitText += toInsert
-                CalculatorFocus.INTEG_INNER_LOWER -> innerLowerLimitText += toInsert
-                CalculatorFocus.INTEG_INNER_UPPER -> innerUpperLimitText += toInsert
-                else -> {}
-            }
-            return
-        }
-
-        if (action.type == ScientificType.FACTORIAL) {
-            if (displayText != "Error" && displayText != "NaN" && displayText != "Infinity") {
-                insertText("!")
-            }
-            return
-        }
-
-        insertText(toInsert, applyImplicitMultiplication = true)
-    }
-
-    private fun handleConstant(action: CalcButtonAction.Constant) {
-        if (isOdeConditionFocused) {
-            val toInsert = when (action.type) {
-                Constants.PI -> "π"
-                Constants.E -> "e"
-                Constants.PHI -> "φ"
-                Constants.I -> "j"
-                Constants.INF -> "∞"
-            }
-            odeConditions[odeConditionFocusIndex] += toInsert
-            return
-        }
-
-        if ((calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) && (
-                    currentFocus == CalculatorFocus.INTEG_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_UPPER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_UPPER)) {
-            when (currentFocus) {
-                CalculatorFocus.INTEG_LOWER -> lowerLimitText += action.text
-                CalculatorFocus.INTEG_UPPER -> upperLimitText += action.text
-                CalculatorFocus.INTEG_INNER_LOWER -> innerLowerLimitText += action.text
-                CalculatorFocus.INTEG_INNER_UPPER -> innerUpperLimitText += action.text
-                else -> {}
-            }
-            return
-        }
-
-        val toInsert = when (action.type) {
-            Constants.PI -> "π"
-            Constants.E -> "e"
-            Constants.PHI -> "φ"
-            Constants.I -> "j"
-            Constants.INF -> "∞"
-        }
-
-        insertText(toInsert, applyImplicitMultiplication = true)
-    }
-
-    private fun handleVariable(action: CalcButtonAction.Variable) {
-        if (isOdeConditionFocused) {
-            odeConditions[odeConditionFocusIndex] += action.text
-            return
-        }
-
-        if ((calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) && (
-                    currentFocus == CalculatorFocus.INTEG_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_UPPER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_LOWER ||
-                    currentFocus == CalculatorFocus.INTEG_INNER_UPPER)) {
-            when (currentFocus) {
-                CalculatorFocus.INTEG_LOWER -> lowerLimitText += action.text
-                CalculatorFocus.INTEG_UPPER -> upperLimitText += action.text
-                CalculatorFocus.INTEG_INNER_LOWER -> innerLowerLimitText += action.text
-                CalculatorFocus.INTEG_INNER_UPPER -> innerUpperLimitText += action.text
-                else -> {}
-            }
-            return
-        }
-
-        val varText = if (calculatorMode == CalculatorMode.LAPLACE) {
-            if (laplaceMode == "Reverse") "s" else "t"
-        } else {
-            action.text
-        }
-
-        insertText(varText, applyImplicitMultiplication = true)
     }
 
     private fun hasImaginaryUnit(input: String): Boolean {
@@ -634,6 +490,7 @@ class CalcBoxViewModel @JvmOverloads constructor(
             displayText = resultText
             resultText = ""
             cursorIndex = displayText.length
+            isShowingResult = true
         } else {
             try {
                 val result = computeBasicResult(displayText)
@@ -641,11 +498,13 @@ class CalcBoxViewModel @JvmOverloads constructor(
                     displayText = result
                     resultText = ""
                     cursorIndex = displayText.length
+                    isShowingResult = true
                 }
             } catch (_: Exception) {
                 displayText = "Error"
                 resultText = ""
                 cursorIndex = displayText.length
+                isShowingResult = false
             }
         }
     }
@@ -678,31 +537,6 @@ class CalcBoxViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 when (integType) {
-                    IntegralType.ARC, IntegralType.XVOL, IntegralType.YVOL, IntegralType.XSURF, IntegralType.YSURF -> {
-                        resultText = IntegrationEngine.integrateApplication(
-                            displayText = displayText,
-                            lowerLimitText = lowerLimitText,
-                            upperLimitText = upperLimitText,
-                            useRadians = useRadians,
-                            useRationalize = useRationalize,
-                            useSimplify = useSimplify,
-                            precision = precision,
-                            integType = integType
-                        )
-                    }
-                    IntegralType.CURVET1, IntegralType.CURVET2 -> {
-                        resultText = IntegrationEngine.integrateCurve(
-                            displayText = displayText,
-                            innerLowerLimitText = innerLowerLimitText,
-                            lowerLimitText = lowerLimitText,
-                            upperLimitText = upperLimitText,
-                            useRadians = useRadians,
-                            useRationalize = useRationalize,
-                            useSimplify = useSimplify,
-                            precision = precision,
-                            integType = integType
-                        )
-                    }
                     IntegralType.DOUBLE -> {
                         val res = IntegrationEngine.integrateDoubleIndefinite(
                             displayText = displayText,
@@ -859,7 +693,7 @@ class CalcBoxViewModel @JvmOverloads constructor(
         isCalculating = true
         viewModelScope.launch {
             try {
-                bdeResult = OdeEngine.solveOde(displayText, odeConditions)
+                bdeResult = OdeEngine.solveOde(displayText, odeConditions, odeParticularSolution)
                 isShowingResult = true
             } catch (_: Exception) {
             } finally {
@@ -950,10 +784,7 @@ class CalcBoxViewModel @JvmOverloads constructor(
 
     private fun switchIntegMode(type: IntegralType) {
         integType = type
-        if (type == IntegralType.DEFINITE || type == IntegralType.ARC ||
-            type == IntegralType.XVOL || type == IntegralType.YVOL ||
-            type == IntegralType.XSURF || type == IntegralType.YSURF ||
-            type == IntegralType.NDOUBLE || type == IntegralType.CURVET1 || type == IntegralType.CURVET2) {
+        if (type == IntegralType.DEFINITE || type == IntegralType.NDOUBLE) {
             currentFocus = CalculatorFocus.INTEG_LOWER
         } else {
             currentFocus = CalculatorFocus.EXPRESSION
@@ -963,84 +794,6 @@ class CalcBoxViewModel @JvmOverloads constructor(
         innerLowerLimitText = ""
         innerUpperLimitText = ""
         resultText = ""
-    }
-
-    private fun handleBackspace() {
-        if (calculatorMode == CalculatorMode.ODE && odeConditionFocusIndex >= 0 && odeConditionFocusIndex in odeConditions.indices) {
-            if (odeConditions[odeConditionFocusIndex].isNotEmpty()) {
-                odeConditions[odeConditionFocusIndex] = odeConditions[odeConditionFocusIndex].dropLast(1)
-            }
-            return
-        }
-
-        if (calculatorMode == CalculatorMode.LIMITS && currentFocus == CalculatorFocus.TARGET) {
-            if (targetText.isNotEmpty() && limitType == LimitType.FINITE) {
-                targetText = targetText.dropLast(1)
-            }
-            return
-        }
-
-        if (calculatorMode == CalculatorMode.TAYLOR) {
-            if (currentFocus == CalculatorFocus.TARGET && targetText.isNotEmpty()) {
-                targetText = targetText.dropLast(1)
-                return
-            }
-            if (currentFocus == CalculatorFocus.ORDER && orderText.isNotEmpty()) {
-                orderText = orderText.dropLast(1)
-                return
-            }
-        }
-
-        if (calculatorMode == CalculatorMode.INTEGRATE || calculatorMode == CalculatorMode.INTEGRATE_2D) {
-            if (currentFocus == CalculatorFocus.INTEG_LOWER && lowerLimitText.isNotEmpty()) {
-                lowerLimitText = lowerLimitText.dropLast(1)
-                return
-            }
-            if (currentFocus == CalculatorFocus.INTEG_UPPER && upperLimitText.isNotEmpty()) {
-                upperLimitText = upperLimitText.dropLast(1)
-                return
-            }
-            if (currentFocus == CalculatorFocus.INTEG_INNER_LOWER && innerLowerLimitText.isNotEmpty()) {
-                innerLowerLimitText = innerLowerLimitText.dropLast(1)
-                return
-            }
-            if (currentFocus == CalculatorFocus.INTEG_INNER_UPPER && innerUpperLimitText.isNotEmpty()) {
-                innerUpperLimitText = innerUpperLimitText.dropLast(1)
-                return
-            }
-        }
-
-        if (cursorIndex == -1) {
-            cursorIndex = displayText.length
-            resultText = ""
-            isShowingResult = false
-        }
-
-        if (cursorIndex <= 0) return
-
-        val textBefore = displayText.substring(0, cursorIndex)
-        val textAfter = displayText.substring(cursorIndex)
-
-        val tokens = listOf(
-            " × asinh(", "asinh(", " × acosh(", "acosh(", " × atanh(", "atanh(",
-            " × sinh(", "sinh(", " × cosh(", "cosh(", " × tanh(", "tanh(",
-            " × asin(", "asin(", " × acos(", "acos(", " × atan(", "atan(",
-            " × sin(", "sin(", " × cos(", "cos(", " × tan(", "tan(",
-            " × log(", "log(", " × ln(", "ln(", " × abs(", "abs(", " × √(", "√(",
-            " × π", "π", " × e", "e", " × φ", "φ", " × j", "j", " × i", "i",
-            " ÷ ", " × ", " + ", " - ", " ^ ", "( )", "!", "÷", "×", " , ", ", "
-        )
-
-        val matchedToken = tokens.find { textBefore.endsWith(it) }
-        val dropCount = matchedToken?.length ?: 1
-
-        displayText = textBefore.dropLast(dropCount) + textAfter
-        cursorIndex -= dropCount
-
-        if (displayText.isEmpty()) {
-            displayText = "0"
-            cursorIndex = 1
-        }
     }
 
     init {

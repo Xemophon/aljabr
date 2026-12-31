@@ -1,106 +1,125 @@
 package com.xemophon.aljabr.modules.series.taylor
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.hrm.latex.renderer.Latex
-import com.hrm.latex.renderer.model.LatexConfig
-import com.hrm.latex.renderer.model.LatexTheme
 import com.xemophon.aljabr.data.SymjaUtils
 import com.xemophon.aljabr.ui.components.buttons.AdvancedButtonsGrid
 import com.xemophon.aljabr.ui.components.buttons.AdvancedGridMode
-import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
 import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.engine.CalculatorFocus
 import com.xemophon.aljabr.ui.components.engine.CalculatorMode
+import com.xemophon.aljabr.ui.components.input.MathEditableText
+import com.xemophon.aljabr.ui.components.input.mathHardwareKeyHandler
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
-import com.xemophon.aljabr.ui.components.screens.ScrollableLatexView
 import com.xemophon.aljabr.ui.components.screens.InputFieldSmall
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.xemophon.aljabr.ui.components.screens.ResponsiveCalculatorLayout
+import com.xemophon.aljabr.ui.components.screens.ScrollableLatexView
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaylorCalc(
-    viewModel: CalcBoxViewModel = viewModel(),
-    onOpenDrawer: () -> Unit,
-) {
+fun TaylorCalc(onOpenDrawer: () -> Unit) {
+    val viewModel: CalcBoxViewModel = viewModel()
+
     LaunchedEffect(Unit) {
         viewModel.calculatorMode = CalculatorMode.TAYLOR
-        if ((viewModel.displayText == "0") || viewModel.displayText.isEmpty()) {
-            viewModel.handleAction(CalcButtonAction.Symbol("sin(x)"))
-        }
     }
 
     CalculatorScaffold(
-        title = { Text("Taylor Series") },
+        title = { Text("Taylor Series Expansion") },
         onOpenDrawer = onOpenDrawer
     ) { padding ->
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .mathHardwareKeyHandler { viewModel.handleAction(it) },
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TaylorDisplay(
-                        expression = viewModel.displayText,
-                        center = viewModel.targetText,
-                        order = viewModel.orderText,
-                        result = viewModel.resultText,
-                        focus = viewModel.currentFocus,
-                        cursorIndex = viewModel.cursorIndex,
-                        onFocusChange = { viewModel.setFocus(it) },
-                        onCursorIndexChange = { viewModel.updateCursorIndex(it) }
+            ResponsiveCalculatorLayout(
+                portraitKeypadFraction = 0.56f,
+                displayContent = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TaylorDisplay(
+                                expression = viewModel.displayText,
+                                center = viewModel.targetText,
+                                order = viewModel.orderText,
+                                result = viewModel.resultText,
+                                focus = viewModel.currentFocus,
+                                cursorIndex = viewModel.cursorIndex,
+                                onFocusChange = { viewModel.setFocus(it) },
+                                onCursorIndexChange = { viewModel.updateCursorIndex(it) }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InputFieldSmall(
+                                label = "Center (a)",
+                                value = viewModel.targetText,
+                                isFocused = viewModel.currentFocus == CalculatorFocus.TARGET,
+                                cursorIndex = -1,
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.setFocus(CalculatorFocus.TARGET) }
+                            )
+                            InputFieldSmall(
+                                label = "Order (n)",
+                                value = viewModel.orderText,
+                                isFocused = viewModel.currentFocus == CalculatorFocus.ORDER,
+                                cursorIndex = -1,
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.setFocus(CalculatorFocus.ORDER) }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                },
+                keypadContent = {
+                    AdvancedButtonsGrid(
+                        modifier = Modifier.fillMaxSize(),
+                        gridMode = AdvancedGridMode.Taylor,
+                        onAction = { viewModel.handleAction(it) }
                     )
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    InputFieldSmall(
-                        label = "Center (a)",
-                        value = viewModel.targetText,
-                        isFocused = viewModel.currentFocus == CalculatorFocus.TARGET,
-                        cursorIndex = -1,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.setFocus(CalculatorFocus.TARGET) }
-                    )
-                    InputFieldSmall(
-                        label = "Order (n)",
-                        value = viewModel.orderText,
-                        isFocused = viewModel.currentFocus == CalculatorFocus.ORDER,
-                        cursorIndex = -1,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.setFocus(CalculatorFocus.ORDER) }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                AdvancedButtonsGrid(
-                    gridMode = AdvancedGridMode.Taylor,
-                    onAction = { viewModel.handleAction(it) }
-                )
-            }
+            )
         }
     }
 }
@@ -119,40 +138,35 @@ fun TaylorDisplay(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         if (result.isEmpty()) {
-            // Function Definition only
+            val base = if (expression == "0") "" else expression
             Box(
                 modifier = Modifier
-                    .clickable {
-                        onFocusChange(CalculatorFocus.EXPRESSION)
-                        onCursorIndexChange(expression.length)
-                    }
+                    .horizontalScroll(rememberScrollState())
                     .padding(8.dp)
             ) {
-                val base = if (expression == "0") "" else expression
-                val textWithCursor = if (focus == CalculatorFocus.EXPRESSION && cursorIndex != -1) {
-                    if (cursorIndex < base.length) {
-                        StringBuilder(base).insert(cursorIndex, "|").toString()
-                    } else {
-                        "$base|"
-                    }
-                } else {
-                    base.ifEmpty { "f(x)" }
-                }
-
-                Text(
-                    text = textWithCursor,
+                MathEditableText(
+                    text = base,
+                    placeholder = "f(x)",
                     style = MaterialTheme.typography.displayMedium.copy(
-                        fontSize = if (textWithCursor.length > 10) 24.sp else 32.sp
+                        fontSize = if (base.length > 12) 24.sp else 32.sp
                     ),
-                    color = if (focus == CalculatorFocus.EXPRESSION) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    color = if (focus == CalculatorFocus.EXPRESSION) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    cursorIndex = if (focus == CalculatorFocus.EXPRESSION && cursorIndex != -1) cursorIndex.coerceIn(0, base.length) else -1,
+                    showCursor = focus == CalculatorFocus.EXPRESSION && cursorIndex != -1,
+                    maxLines = 1,
+                    softWrap = false,
+                    onTap = { onFocusChange(CalculatorFocus.EXPRESSION) },
+                    onCursorIndexChange = { idx ->
+                        onFocusChange(CalculatorFocus.EXPRESSION)
+                        onCursorIndexChange(idx)
+                    }
                 )
             }
         } else {
-            // Build the formal summation prefix in LaTeX
             val aLatex = remember(center) {
                 if (center.isBlank() || center == "0") "0" else SymjaUtils.toLaTeX(center)
             }

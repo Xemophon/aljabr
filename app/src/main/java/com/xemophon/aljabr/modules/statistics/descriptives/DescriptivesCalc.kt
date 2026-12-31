@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
 import com.xemophon.aljabr.ui.components.buttons.ShortCalcButtons
 import com.xemophon.aljabr.ui.components.buttons.ShortGridMode
+import com.xemophon.aljabr.ui.components.input.InputConfig
+import com.xemophon.aljabr.ui.components.input.InputState
+import com.xemophon.aljabr.ui.components.input.MathInputHandler
 import com.xemophon.aljabr.ui.components.screens.AnalysisSectionHeader
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
 import com.xemophon.aljabr.ui.components.screens.FocusedInputOverlay
@@ -318,7 +321,7 @@ fun DescriptivesScreen(
                 },
                 keypadContent = {
                     ShortCalcButtons(
-                        modifier = Modifier.height(360.dp),
+                        modifier = Modifier.fillMaxSize(),
                         gridMode = ShortGridMode.Descriptives,
                         onAction = { action ->
                             val idx = selectedIndex ?: return@ShortCalcButtons
@@ -326,31 +329,13 @@ fun DescriptivesScreen(
                             val text = members[idx]
 
                             when (action) {
-                                is CalcButtonAction.Symbol -> {
-                                    when (action.text) {
-                                        "." -> {
-                                            if (!text.contains(".")) {
-                                                members[idx] = "$text."
-                                            }
-                                        }
-                                        "( )" -> {
-                                            val openCount = text.count { it == '(' }
-                                            val closeCount = text.count { it == ')' }
-                                            members[idx] = if (openCount > closeCount && text.isNotEmpty() && text.last().isDigit()) {
-                                                "$text)"
-                                            } else {
-                                                "$text("
-                                            }
-                                        }
-                                        else -> {
-                                            members[idx] = text + action.text
-                                        }
-                                    }
-                                }
-
                                 is CalcButtonAction.Backspace -> {
                                     if (text.isNotEmpty()) {
-                                        members[idx] = text.dropLast(1)
+                                        members[idx] = MathInputHandler.reduce(
+                                            state = InputState(text, text.length),
+                                            action = action,
+                                            config = InputConfig.EmptyExpression
+                                        ).text
                                     } else if (members.size > 1) {
                                         members.removeAt(idx)
                                         selectedIndex = (idx - 1).coerceAtLeast(0)
@@ -371,15 +356,13 @@ fun DescriptivesScreen(
                                     resultState = DescriptivesFunc.calculate(members)
                                 }
 
-                                is CalcButtonAction.Constant -> {
-                                    members[idx] = text + action.text
+                                else -> {
+                                    members[idx] = MathInputHandler.reduce(
+                                        state = InputState(text, text.length),
+                                        action = action,
+                                        config = InputConfig.EmptyExpression
+                                    ).text
                                 }
-
-                                is CalcButtonAction.Variable -> {
-                                    members[idx] = text + action.text
-                                }
-
-                                else -> {}
                             }
                         }
                     )

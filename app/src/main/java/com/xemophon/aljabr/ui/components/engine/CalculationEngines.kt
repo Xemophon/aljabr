@@ -6,7 +6,6 @@ import com.xemophon.aljabr.modules.algebra.polynomials.PolyFuncs
 import com.xemophon.aljabr.modules.basic.CalcFuncs
 import com.xemophon.aljabr.modules.calculus.differentiate.DiffFunc
 import com.xemophon.aljabr.modules.calculus.integrate.standard.IntegFunc
-import com.xemophon.aljabr.modules.calculus.integrate.geometric.GeoIntegFunc
 import com.xemophon.aljabr.modules.calculus.laplace.LaplaceFunc
 import com.xemophon.aljabr.modules.calculus.limits.LimitsFunc
 import com.xemophon.aljabr.ui.components.buttons.IntegralType
@@ -29,55 +28,6 @@ object IntegrationEngine {
     suspend fun integrateIndefinite(displayText: String, useRationalize: Boolean, useSimplify: Boolean = true): String {
         return withContext(Dispatchers.Default) {
             IntegFunc.integrateIndefinite(displayText, useRationalize, useSimplify)
-        }
-    }
-
-    suspend fun integrateCurve(
-        displayText: String,
-        innerLowerLimitText: String,
-        lowerLimitText: String,
-        upperLimitText: String,
-        useRadians: Boolean,
-        useRationalize: Boolean,
-        useSimplify: Boolean = true,
-        precision: Int,
-        integType: IntegralType,
-    ): String {
-        return withContext(Dispatchers.Default) {
-            val pVal = if (displayText == "0") "" else displayText
-            val fullExpr = if (innerLowerLimitText.isBlank()) pVal else "$pVal, $innerLowerLimitText"
-            GeoIntegFunc.integrateCurve(
-                expression = fullExpr,
-                lower = lowerLimitText,
-                upper = upperLimitText,
-                useRadians = useRadians,
-                useRationalize = useRationalize,
-                useSimplify = useSimplify,
-                type = integType
-            )
-        }
-    }
-
-    suspend fun integrateApplication(
-        displayText: String,
-        lowerLimitText: String,
-        upperLimitText: String,
-        useRadians: Boolean,
-        useRationalize: Boolean,
-        useSimplify: Boolean = true,
-        precision: Int,
-        integType: IntegralType
-    ): String {
-        return withContext(Dispatchers.Default) {
-            GeoIntegFunc.integrateApplication(
-                expression = displayText,
-                lower = lowerLimitText,
-                upper = upperLimitText,
-                useRadians = useRadians,
-                useRationalize = useRationalize,
-                useSimplify = useSimplify,
-                type = integType
-            )
         }
     }
 
@@ -266,8 +216,12 @@ object LaplaceEngine {
 }
 
 object OdeEngine {
-    suspend fun solveOde(displayText: String, odeConditions: List<String>): BDEResult {
-        return BDEFuncs.solveOde(displayText, odeConditions)
+    suspend fun solveOde(
+        displayText: String,
+        odeConditions: List<String>,
+        particularSolution: String = ""
+    ): BDEResult {
+        return BDEFuncs.solveOde(displayText, odeConditions, particularSolution)
     }
 }
 

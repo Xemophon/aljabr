@@ -1,17 +1,20 @@
 package com.xemophon.aljabr.modules.calculus.integrate.standard
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,8 +45,11 @@ import com.xemophon.aljabr.ui.components.buttons.IntegralType
 import com.xemophon.aljabr.ui.components.engine.CalcBoxViewModel
 import com.xemophon.aljabr.ui.components.engine.CalculatorFocus
 import com.xemophon.aljabr.ui.components.engine.CalculatorMode
-import com.xemophon.aljabr.ui.components.screens.CalculusStep
+import com.xemophon.aljabr.ui.components.input.MathEditableText
+import com.xemophon.aljabr.ui.components.input.mathHardwareKeyHandler
 import com.xemophon.aljabr.ui.components.screens.CalculatorScaffold
+import com.xemophon.aljabr.ui.components.screens.CalculusStep
+import com.xemophon.aljabr.ui.components.screens.ResponsiveCalculatorLayout
 import com.xemophon.aljabr.ui.components.screens.ScrollableLatexView
 import com.xemophon.aljabr.ui.components.screens.StepsBottomSheet
 import com.xemophon.aljabr.ui.theme.AlJabrTheme
@@ -114,41 +120,92 @@ fun IntegCalcContent(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .mathHardwareKeyHandler(onAction),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IntegDisplay(
-                        expression = displayText,
-                        lower = lowerLimitText,
-                        upper = upperLimitText,
-                        innerLower = innerLowerLimitText,
-                        innerUpper = innerUpperLimitText,
-                        result = resultText,
-                        focus = currentFocus,
-                        integType = integType,
-                        integrationAxis = integrationAxis,
-                        cursorIndex = cursorIndex,
-                        onFocusChange = onFocusChange,
-                        onCursorIndexChange = onCursorIndexChange,
-                        showStepsButton = steps.isNotEmpty() || isCalculatingSteps,
-                        onShowStepsClick = onShowStepsClick
+            ResponsiveCalculatorLayout(
+                portraitKeypadFraction = 0.62f,
+                displayContent = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IntegDisplay(
+                            expression = displayText,
+                            lower = lowerLimitText,
+                            upper = upperLimitText,
+                            innerLower = innerLowerLimitText,
+                            innerUpper = innerUpperLimitText,
+                            result = resultText,
+                            focus = currentFocus,
+                            integType = integType,
+                            integrationAxis = integrationAxis,
+                            cursorIndex = cursorIndex,
+                            onFocusChange = onFocusChange,
+                            onCursorIndexChange = onCursorIndexChange,
+                            showStepsButton = steps.isNotEmpty() || isCalculatingSteps,
+                            onShowStepsClick = onShowStepsClick
+                        )
+                    }
+                },
+                keypadContent = {
+                    AdvancedButtonsGrid(
+                        modifier = Modifier.fillMaxSize(),
+                        gridMode = AdvancedGridMode.Integration1D(integType, integrationAxis),
+                        onAction = onAction
                     )
                 }
-                AdvancedButtonsGrid(
-                    gridMode = AdvancedGridMode.Integration1D(integType, integrationAxis),
-                    onAction = onAction
-                )
-            }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IntegralSymbolWithBounds(
+    upperText: String,
+    upperPlaceholder: String,
+    lowerText: String,
+    lowerPlaceholder: String,
+    isUpperFocused: Boolean,
+    isLowerFocused: Boolean,
+    onUpperClick: () -> Unit,
+    onLowerClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "∫",
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = 68.sp),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(start = 2.dp, top = 2.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = upperText.ifEmpty { upperPlaceholder },
+                modifier = Modifier
+                    .clickable { onUpperClick() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp),
+                fontWeight = if (isUpperFocused) FontWeight.Bold else FontWeight.Normal,
+                color = if (isUpperFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = lowerText.ifEmpty { lowerPlaceholder },
+                modifier = Modifier
+                    .clickable { onLowerClick() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp),
+                fontWeight = if (isLowerFocused) FontWeight.Bold else FontWeight.Normal,
+                color = if (isLowerFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -195,183 +252,107 @@ fun IntegDisplay(
             if (result.isEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     when (integType) {
                         IntegralType.INDEFINITE -> {
-                            Box(
-                                modifier = Modifier.height(100.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = "∫",
-                                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            Text(
+                                text = "∫",
+                                style = MaterialTheme.typography.displayLarge.copy(fontSize = 68.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         IntegralType.DOUBLE -> {
-                            Box(
-                                modifier = Modifier.height(100.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "∫∫",
-                                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            Text(
+                                text = "∫∫",
+                                style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         IntegralType.NDOUBLE -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Outer Integral Box
-                                Box(
-                                    modifier = Modifier.height(100.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = "∫",
-                                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    // Outer Upper limit b
-                                    Text(
-                                        text = upper.ifEmpty { "b" },
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .offset(x = 25.dp, y = (-8).dp)
-                                            .clickable { onFocusChange(CalculatorFocus.INTEG_UPPER) },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                        fontWeight = if (focus == CalculatorFocus.INTEG_UPPER) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (focus == CalculatorFocus.INTEG_UPPER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    // Outer Lower limit a
-                                    Text(
-                                        text = lower.ifEmpty { "a" },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .offset(x = (-10).dp, y = 18.dp)
-                                            .clickable { onFocusChange(CalculatorFocus.INTEG_LOWER) },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                        fontWeight = if (focus == CalculatorFocus.INTEG_LOWER) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (focus == CalculatorFocus.INTEG_LOWER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                // Inner Integral Box
-                                Box(
-                                    modifier = Modifier.height(100.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = "∫",
-                                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    // Inner Upper limit d
-                                    Text(
-                                        text = innerUpper.ifEmpty { "d" },
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .offset(x = 25.dp, y = (-8).dp)
-                                            .clickable { onFocusChange(CalculatorFocus.INTEG_INNER_UPPER) },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                        fontWeight = if (focus == CalculatorFocus.INTEG_INNER_UPPER) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (focus == CalculatorFocus.INTEG_INNER_UPPER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    // Inner Lower limit c
-                                    Text(
-                                        text = innerLower.ifEmpty { "c" },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .offset(x = (-10).dp, y = 18.dp)
-                                            .clickable { onFocusChange(CalculatorFocus.INTEG_INNER_LOWER) },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                        fontWeight = if (focus == CalculatorFocus.INTEG_INNER_LOWER) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (focus == CalculatorFocus.INTEG_INNER_LOWER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
+                            IntegralSymbolWithBounds(
+                                upperText = upper,
+                                upperPlaceholder = "b",
+                                lowerText = lower,
+                                lowerPlaceholder = "a",
+                                isUpperFocused = focus == CalculatorFocus.INTEG_UPPER,
+                                isLowerFocused = focus == CalculatorFocus.INTEG_LOWER,
+                                onUpperClick = { onFocusChange(CalculatorFocus.INTEG_UPPER) },
+                                onLowerClick = { onFocusChange(CalculatorFocus.INTEG_LOWER) }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IntegralSymbolWithBounds(
+                                upperText = innerUpper,
+                                upperPlaceholder = "d",
+                                lowerText = innerLower,
+                                lowerPlaceholder = "c",
+                                isUpperFocused = focus == CalculatorFocus.INTEG_INNER_UPPER,
+                                isLowerFocused = focus == CalculatorFocus.INTEG_INNER_LOWER,
+                                onUpperClick = { onFocusChange(CalculatorFocus.INTEG_INNER_UPPER) },
+                                onLowerClick = { onFocusChange(CalculatorFocus.INTEG_INNER_LOWER) }
+                            )
                         }
                         else -> {
-                            Box(
-                                modifier = Modifier.height(100.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = "∫",
-                                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-
-                                // Upper limit b
-                                Text(
-                                    text = upper.ifEmpty { "b" },
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .offset(x = 25.dp, y = (-8).dp)
-                                        .clickable { onFocusChange(CalculatorFocus.INTEG_UPPER) },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                    fontWeight = if (focus == CalculatorFocus.INTEG_UPPER) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (focus == CalculatorFocus.INTEG_UPPER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                // Lower limit a
-                                Text(
-                                    text = lower.ifEmpty { "a" },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .offset(x = (-10).dp, y = 18.dp)
-                                        .clickable { onFocusChange(CalculatorFocus.INTEG_LOWER) },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 18.sp),
-                                    fontWeight = if (focus == CalculatorFocus.INTEG_LOWER) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (focus == CalculatorFocus.INTEG_LOWER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            IntegralSymbolWithBounds(
+                                upperText = upper,
+                                upperPlaceholder = "b",
+                                lowerText = lower,
+                                lowerPlaceholder = "a",
+                                isUpperFocused = focus == CalculatorFocus.INTEG_UPPER,
+                                isLowerFocused = focus == CalculatorFocus.INTEG_LOWER,
+                                onUpperClick = { onFocusChange(CalculatorFocus.INTEG_UPPER) },
+                                onLowerClick = { onFocusChange(CalculatorFocus.INTEG_LOWER) }
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .clickable {
-                                onFocusChange(CalculatorFocus.EXPRESSION)
-                                onCursorIndexChange(expression.length)
-                            }
-                            .padding(8.dp)
+                    val base = if (expression == "0") "" else expression
+                    val defaultPlaceholder = when (integType) {
+                        IntegralType.DOUBLE, IntegralType.NDOUBLE -> "f(x,y)"
+                        else -> "f(x)"
+                    }
+                    val differentialSuffix = when (integType) {
+                        IntegralType.DOUBLE, IntegralType.NDOUBLE -> if (integrationAxis == "Y") " ∂x∂y" else " ∂y∂x"
+                        else -> " ∂x"
+                    }
+                    val fontSize = when {
+                        base.length > 15 -> 22.sp
+                        base.length > 10 -> 30.sp
+                        else -> 40.sp
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                     ) {
-                        val base = if (expression == "0") "" else expression
-                        val defaultPlaceholder = when (integType) {
-                            IntegralType.DOUBLE, IntegralType.NDOUBLE -> "f(x,y)"
-                            else -> "f(x)"
-                        }
-                        val textWithCursor =
-                            if (focus == CalculatorFocus.EXPRESSION && cursorIndex != -1) {
-                                if (cursorIndex < base.length) {
-                                    StringBuilder(base).insert(cursorIndex, "|").toString()
-                                } else {
-                                    "$base|"
-                                }
-                            } else {
-                                base.ifEmpty { defaultPlaceholder }
-                            }
-
-                        val displayTextStr = when (integType) {
-                            IntegralType.DOUBLE, IntegralType.NDOUBLE -> if (integrationAxis == "Y") "$textWithCursor ∂x∂y" else "$textWithCursor ∂y∂x"
-                            else -> "$textWithCursor ∂x"
-                        }
-
-                        Text(
-                            text = displayTextStr,
+                        MathEditableText(
+                            text = base,
+                            placeholder = defaultPlaceholder,
                             style = MaterialTheme.typography.displayMedium.copy(
-                                fontSize = if (displayTextStr.length > 15) 24.sp else if (displayTextStr.length > 10) 32.sp else 48.sp
+                                fontSize = fontSize,
+                                fontWeight = if (focus == CalculatorFocus.EXPRESSION) FontWeight.Bold else FontWeight.Normal
                             ),
                             color = if (focus == CalculatorFocus.EXPRESSION) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (focus == CalculatorFocus.EXPRESSION) FontWeight.Bold else FontWeight.Normal
+                            cursorIndex = if (focus == CalculatorFocus.EXPRESSION && cursorIndex != -1) cursorIndex.coerceIn(0, base.length) else -1,
+                            showCursor = focus == CalculatorFocus.EXPRESSION && cursorIndex != -1,
+                            maxLines = 1,
+                            softWrap = false,
+                            onTap = { onFocusChange(CalculatorFocus.EXPRESSION) },
+                            onCursorIndexChange = { idx ->
+                                onFocusChange(CalculatorFocus.EXPRESSION)
+                                onCursorIndexChange(idx)
+                            }
+                        )
+                        Text(
+                            text = differentialSuffix,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = fontSize,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
