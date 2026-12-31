@@ -94,6 +94,7 @@ fun DistCalc(
         title = { Text(text = viewModel.displayTitle) },
         onOpenDrawer = onOpenDrawer,
         navigationIcon = Icons.Default.Menu,
+        navBarColor = MaterialTheme.colorScheme.surface,
         navigationIconAction = onOpenDrawer,
         navigationIconContentDescription = "Menu"
     ) { paddingValues ->

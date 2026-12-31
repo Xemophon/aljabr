@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,6 +77,7 @@ fun GraphMaker(
         title = { Text(if (showGraph) "Graph Analysis" else "Graph Equation") },
         onOpenDrawer = onOpenDrawer,
         navigationIcon = if (showGraph) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Menu,
+        navBarColor = if(showGraph) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.inversePrimary,
         navigationIconAction = if (showGraph) {
             { showGraph = false }
         } else onOpenDrawer,
@@ -94,8 +94,7 @@ fun GraphMaker(
             } else {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding(),
+                        .fillMaxSize(),
                     verticalArrangement = Arrangement.Bottom,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

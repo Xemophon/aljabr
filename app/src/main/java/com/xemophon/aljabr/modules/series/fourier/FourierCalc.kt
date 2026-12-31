@@ -56,6 +56,7 @@ fun FourierCalc(
     Box(modifier = Modifier.fillMaxSize()) {
         CalculatorScaffold(
             title = { Text("Fourier Series") },
+            navBarColor = MaterialTheme.colorScheme.surfaceVariant,
             onOpenDrawer = onOpenDrawer,
         ) { padding ->
             Surface(

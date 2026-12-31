@@ -80,6 +80,7 @@ enum class CalcContext {
     POLYNOMIALS,
     SINGLE_VARIABLE,
     MULTI_VARIABLE,
+    COMPLEX_DIFF,
     SINGLE_VARIABLE_INTEGRATION,
     MULTI_VARIABLE_INTEGRATION;
 
@@ -131,6 +132,9 @@ fun CalcButtonAction.getAdditionalActions(
                     )
                     calcContext.isIntegration -> listOf(
                         CalcButtonAction.Constant("∞", Constants.INF)
+                    )
+                    calcContext == CalcContext.COMPLEX_DIFF -> listOf(
+                        CalcButtonAction.Constant("j", Constants.I)
                     )
                     else -> emptyList()
                 }

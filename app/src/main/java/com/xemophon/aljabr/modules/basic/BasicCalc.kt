@@ -61,6 +61,7 @@ fun BasicCalcContent(
 
     CalculatorScaffold(
         title = { Text("Basic Calculator") },
+        navBarColor = MaterialTheme.colorScheme.surfaceVariant,
         onOpenDrawer = onOpenDrawer
     ) { padding ->
         Surface(
@@ -80,7 +81,7 @@ fun BasicCalcContent(
                     result = resultText,
                     cursorIndex = cursorIndex,
                     onCursorIndexChange = onUpdateCursorIndex,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.2f),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 CalcButtons(

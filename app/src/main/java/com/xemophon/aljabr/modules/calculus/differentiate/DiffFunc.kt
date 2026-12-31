@@ -89,13 +89,27 @@ object DiffFunc {
             if (cleaned.isBlank()) return ""
 
             SymjaUtils.evaluate { eval ->
-                val substituted = cleaned
-                    .replace("zc", "(x - y * I)", ignoreCase = true)
-                    .replace("z̄", "(x - y * I)")
-                    .replace(Regex("""(?<![a-zA-Z])z(?![a-zA-Z])"""), "(x + y * I)")
+                val hasZ = eval.eval("FreeQ[$cleaned, z]").toString() == "False"
+                val hasX = eval.eval("FreeQ[$cleaned, x]").toString() == "False"
+                val hasY = eval.eval("FreeQ[$cleaned, y]").toString() == "False"
 
-                val command = "Simplify[1/2 * (D[$substituted, x] - I * D[$substituted, y])]"
-                val resStr = eval.eval(command).toString()
+                // Substitute z -> x + I*y so Wirtinger derivatives work for both f(z) and f(x, y)
+                val fXY = if (hasZ) {
+                    eval.eval("Simplify[ReplaceAll[$cleaned, z -> (x + I * y)]]").toString()
+                } else {
+                    cleaned
+                }
+
+                val dfdzBar = eval.eval("Simplify[1/2 * (D[$fXY, x] + I * D[$fXY, y])]").toString()
+                val isHolomorphic = dfdzBar == "0" ||
+                    eval.eval("Simplify[ComplexExpand[$dfdzBar]]").toString() == "0"
+
+                val resStr = if (hasZ && !hasX && !hasY && isHolomorphic) {
+                    // Preserve z notation when input is a holomorphic function of z
+                    eval.eval("Simplify[D[$cleaned, z]]").toString()
+                } else {
+                    eval.eval("Simplify[1/2 * (D[$fXY, x] - I * D[$fXY, y])]").toString()
+                }
 
                 SymjaUtils.formatResult(resStr)
             }

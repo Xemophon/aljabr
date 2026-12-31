@@ -197,6 +197,7 @@ fun UtilitiesScreen(
 
     CalculatorScaffold(
         title = { Text("Reference sheets") },
+        navBarColor = MaterialTheme.colorScheme.surfaceVariant,
         onOpenDrawer = onOpenDrawer
     ) { innerPadding ->
         Surface(

@@ -63,7 +63,6 @@ fun PolyContent(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .safeDrawingPadding()
             ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (polynomialResult == null) {

@@ -637,6 +637,7 @@ fun MiscPage(
 
     CalculatorScaffold(
         title = { Text("App Info") },
+        navBarColor = MaterialTheme.colorScheme.surfaceVariant,
         onOpenDrawer = onOpenDrawer
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {

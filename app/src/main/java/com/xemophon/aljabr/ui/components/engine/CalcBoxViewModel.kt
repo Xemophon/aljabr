@@ -674,128 +674,108 @@ class CalcBoxViewModel @JvmOverloads constructor(
         if (displayText.isEmpty() || displayText == "0") return
 
         stepsList.clear()
-
-        when (integType) {
-            IntegralType.ARC, IntegralType.XVOL, IntegralType.YVOL, IntegralType.XSURF, IntegralType.YSURF -> {
-                try {
-                    resultText = IntegrationEngine.integrateApplication(
-                        displayText = displayText,
-                        lowerLimitText = lowerLimitText,
-                        upperLimitText = upperLimitText,
-                        useRadians = useRadians,
-                        useRationalize = useRationalize,
-                        useSimplify = useSimplify,
-                        precision = precision,
-                        integType = integType
-                    )
-                } catch (e: Exception) {
-                    resultText = "Calculation Error"
-                }
-            }
-            IntegralType.CURVET1, IntegralType.CURVET2 -> {
-                try {
-                    resultText = IntegrationEngine.integrateCurve(
-                        displayText = displayText,
-                        innerLowerLimitText = innerLowerLimitText,
-                        lowerLimitText = lowerLimitText,
-                        upperLimitText = upperLimitText,
-                        useRadians = useRadians,
-                        useRationalize = useRationalize,
-                        useSimplify = useSimplify,
-                        precision = precision,
-                        integType = integType
-                    )
-                } catch (e: Exception) {
-                    resultText = "Calculation Error"
-                }
-            }
-            IntegralType.DOUBLE -> {
-                try {
-                    val res = IntegrationEngine.integrateDoubleIndefinite(
-                        displayText = displayText,
-                        axis = integrationAxis,
-                        useRadians = useRadians,
-                        useRationalize = useRationalize,
-                        useSimplify = useSimplify
-                    )
-                    if (res.isNotEmpty()) {
-                        resultText = res
+        isCalculating = true
+        viewModelScope.launch {
+            try {
+                when (integType) {
+                    IntegralType.ARC, IntegralType.XVOL, IntegralType.YVOL, IntegralType.XSURF, IntegralType.YSURF -> {
+                        resultText = IntegrationEngine.integrateApplication(
+                            displayText = displayText,
+                            lowerLimitText = lowerLimitText,
+                            upperLimitText = upperLimitText,
+                            useRadians = useRadians,
+                            useRationalize = useRationalize,
+                            useSimplify = useSimplify,
+                            precision = precision,
+                            integType = integType
+                        )
                     }
-                } catch (e: Exception) {
-                    resultText = "Indefinite Error"
-                }
-            }
-            IntegralType.NDOUBLE -> {
-                try {
-                    resultText = IntegrationEngine.integrateDoubleDefinite(
-                        displayText = displayText,
-                        lowerLimitText = lowerLimitText,
-                        upperLimitText = upperLimitText,
-                        innerLowerLimitText = innerLowerLimitText,
-                        innerUpperLimitText = innerUpperLimitText,
-                        axis = integrationAxis,
-                        useRadians = useRadians,
-                        useRationalize = useRationalize,
-                        useSimplify = useSimplify,
-                        precision = precision
-                    )
-                } catch (e: Exception) {
-                    resultText = "Calculation Error"
-                }
-            }
-            IntegralType.INDEFINITE -> {
-                if (showSteps) {
-                    viewModelScope.launch {
-                        isCalculatingSteps = true
-                        try {
-                            val resultAndSteps = IntegrationEngine.integrateIndefiniteWithSteps(displayText, showSteps)
-                            if (resultAndSteps != null) {
-                                val (result, steps) = resultAndSteps
-                                if (result.isNotEmpty()) {
-                                    resultText = result
-                                    if (steps.isNotEmpty()) {
-                                        stepsList.addAll(steps)
-                                        showStepsSheet = true
-                                    }
-                                }
-                            } else {
-                                val res = IntegrationEngine.integrateIndefinite(displayText, useRationalize, useSimplify)
-                                if (res.isNotEmpty()) {
-                                    resultText = res
-                                }
-                            }
-                        } catch (e: Exception) {
-                            resultText = "Indefinite Error"
-                        } finally {
-                            isCalculatingSteps = false
-                        }
+                    IntegralType.CURVET1, IntegralType.CURVET2 -> {
+                        resultText = IntegrationEngine.integrateCurve(
+                            displayText = displayText,
+                            innerLowerLimitText = innerLowerLimitText,
+                            lowerLimitText = lowerLimitText,
+                            upperLimitText = upperLimitText,
+                            useRadians = useRadians,
+                            useRationalize = useRationalize,
+                            useSimplify = useSimplify,
+                            precision = precision,
+                            integType = integType
+                        )
                     }
-                } else {
-                    try {
-                        val res = IntegrationEngine.integrateIndefinite(displayText, useRationalize, useSimplify)
+                    IntegralType.DOUBLE -> {
+                        val res = IntegrationEngine.integrateDoubleIndefinite(
+                            displayText = displayText,
+                            axis = integrationAxis,
+                            useRadians = useRadians,
+                            useRationalize = useRationalize,
+                            useSimplify = useSimplify
+                        )
                         if (res.isNotEmpty()) {
                             resultText = res
                         }
-                    } catch (e: Exception) {
-                        resultText = "Indefinite Error"
+                    }
+                    IntegralType.NDOUBLE -> {
+                        resultText = IntegrationEngine.integrateDoubleDefinite(
+                            displayText = displayText,
+                            lowerLimitText = lowerLimitText,
+                            upperLimitText = upperLimitText,
+                            innerLowerLimitText = innerLowerLimitText,
+                            innerUpperLimitText = innerUpperLimitText,
+                            axis = integrationAxis,
+                            useRadians = useRadians,
+                            useRationalize = useRationalize,
+                            useSimplify = useSimplify,
+                            precision = precision
+                        )
+                    }
+                    IntegralType.INDEFINITE -> {
+                        if (showSteps) {
+                            isCalculatingSteps = true
+                            try {
+                                val resultAndSteps = IntegrationEngine.integrateIndefiniteWithSteps(displayText, showSteps)
+                                if (resultAndSteps != null) {
+                                    val (result, steps) = resultAndSteps
+                                    if (result.isNotEmpty()) {
+                                        resultText = result
+                                        if (steps.isNotEmpty()) {
+                                            stepsList.addAll(steps)
+                                            showStepsSheet = true
+                                        }
+                                    }
+                                } else {
+                                    val res = IntegrationEngine.integrateIndefinite(displayText, useRationalize, useSimplify)
+                                    if (res.isNotEmpty()) {
+                                        resultText = res
+                                    }
+                                }
+                            } finally {
+                                isCalculatingSteps = false
+                            }
+                        } else {
+                            val res = IntegrationEngine.integrateIndefinite(displayText, useRationalize, useSimplify)
+                            if (res.isNotEmpty()) {
+                                resultText = res
+                            }
+                        }
+                    }
+                    else -> {
+                        resultText = IntegrationEngine.integrateStandard(
+                            displayText = displayText,
+                            lowerLimitText = lowerLimitText,
+                            upperLimitText = upperLimitText,
+                            useRadians = useRadians,
+                            useRationalize = useRationalize,
+                            useSimplify = useSimplify,
+                            precision = precision,
+                            integType = integType
+                        )
                     }
                 }
-            }
-            else -> {
-                try {
-                    resultText = IntegrationEngine.integrateStandard(
-                        displayText = displayText,
-                        lowerLimitText = lowerLimitText,
-                        upperLimitText = upperLimitText,
-                        useRadians = useRadians,
-                        useRationalize = useRationalize,
-                        useSimplify = useSimplify,
-                        precision = precision,
-                        integType = integType
-                    )
-                } catch (e: Exception) {
-                    resultText = "Calculation Error"
-                }
+            } catch (e: Exception) {
+                resultText = "Calculation Error"
+            } finally {
+                isCalculating = false
             }
         }
     }

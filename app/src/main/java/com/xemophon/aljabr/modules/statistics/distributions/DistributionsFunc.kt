@@ -171,7 +171,8 @@ object DistributionsFunc {
         x: Double,
         calcMode: DistCalcMode = DistCalcMode.PDF_PMF
     ): Double {
-        val isCdf = calcMode == DistCalcMode.CDF
+        val isCdf = calcMode == DistCalcMode.CDF || calcMode == DistCalcMode.UPPER_CDF
+        val isUpperCdf = calcMode == DistCalcMode.UPPER_CDF
 
         val rawY = when (type) {
             DistributionsType.NORMAL -> {
@@ -181,7 +182,8 @@ object DistributionsFunc {
             DistributionsType.BINOMIAL -> {
                 val n = p1.roundToInt().coerceAtLeast(1)
                 val p = p2.coerceIn(0.0, 1.0)
-                if (isCdf) binomialCdf(n, p, floor(x).toInt())
+                if (isUpperCdf) binomialCdf(n, p, floor(x).toInt() - 1)
+                else if (isCdf) binomialCdf(n, p, floor(x).toInt())
                 else {
                     val k = x.roundToInt()
                     if (abs(x - k) < 0.05 && k in 0..n) binomialPmf(n, p, k) else 0.0
@@ -189,7 +191,8 @@ object DistributionsFunc {
             }
             DistributionsType.POISSON -> {
                 val lambda = if (p1 <= 0.0) 1.0 else p1
-                if (isCdf) poissonCdf(lambda, floor(x).toInt())
+                if (isUpperCdf) poissonCdf(lambda, floor(x).toInt() - 1)
+                else if (isCdf) poissonCdf(lambda, floor(x).toInt())
                 else {
                     val k = x.roundToInt()
                     if (abs(x - k) < 0.05 && k >= 0) poissonPmf(lambda, k) else 0.0
@@ -215,7 +218,10 @@ object DistributionsFunc {
             }
             DistributionsType.GEOMETRIC -> {
                 val p = p1.coerceIn(0.0001, 1.0)
-                if (isCdf) {
+                if (isUpperCdf) {
+                    val k = floor(x).toInt()
+                    if (k <= 1) 0.0 else 1.0 - (1.0 - p).pow((k - 1).toDouble())
+                } else if (isCdf) {
                     val k = floor(x).toInt()
                     if (k < 1) 0.0 else 1.0 - (1.0 - p).pow(k.toDouble())
                 } else {
@@ -252,7 +258,8 @@ object DistributionsFunc {
                 val bigN = p1.roundToInt().coerceAtLeast(1)
                 val bigK = p2.roundToInt().coerceIn(0, bigN)
                 val sampleN = p3.roundToInt().coerceIn(0, bigN)
-                if (isCdf) hypergeometricCdf(bigN, bigK, sampleN, floor(x).toInt())
+                if (isUpperCdf) hypergeometricCdf(bigN, bigK, sampleN, floor(x).toInt() - 1)
+                else if (isCdf) hypergeometricCdf(bigN, bigK, sampleN, floor(x).toInt())
                 else {
                     val k = x.roundToInt()
                     if (abs(x - k) < 0.05) hypergeometricPmf(bigN, bigK, sampleN, k) else 0.0
@@ -260,7 +267,7 @@ object DistributionsFunc {
             }
         }
 
-        if (calcMode == DistCalcMode.UPPER_CDF) {
+        if (isUpperCdf) {
             return (1.0 - rawY).coerceIn(0.0, 1.0)
         }
         return if (rawY.isNaN() || rawY.isInfinite()) 0.0 else rawY

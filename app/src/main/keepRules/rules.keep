@@ -1,7 +1,6 @@
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 
-# Disable global optimizations and preverification to prevent OOM and runtime instability
--dontoptimize
+# Enable R8 optimizations while retaining metadata for reflection
 -dontpreverify
 
 # Keep metadata required for reflection, generic type resolution, and stack traces

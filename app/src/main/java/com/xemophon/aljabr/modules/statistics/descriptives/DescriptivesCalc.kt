@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -87,6 +86,7 @@ fun DescriptivesScreen(
             title = { Text(text = "Descriptive Statistics") },
             onOpenDrawer = onOpenDrawer,
             navigationIcon = Icons.Default.Menu,
+            navBarColor = MaterialTheme.colorScheme.surfaceVariant,
             navigationIconAction = onOpenDrawer,
             navigationIconContentDescription = "Menu"
         ) { padding ->
@@ -106,7 +106,6 @@ fun DescriptivesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.CenterHorizontally

@@ -63,6 +63,7 @@ fun HypothesisCalc(
         title = { Text(text = "Hypothesis Testing") },
         onOpenDrawer = onOpenDrawer,
         navigationIcon = Icons.Default.Menu,
+        navBarColor = MaterialTheme.colorScheme.surfaceVariant,
         navigationIconAction = onOpenDrawer,
         navigationIconContentDescription = "Menu"
     ) { paddingValues ->

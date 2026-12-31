@@ -239,13 +239,23 @@ fun GeoIntegReport(
             }
         }
 
-        item { AnalysisSectionHeader("Numerical Output") }
+        item { AnalysisSectionHeader("Result") }
         item {
             ResultItemCard(
-                label = "Numerical Solution",
+                label = "Symbolic Solution",
                 displayText = result.symbolicResult,
                 rawValue = result.rawSymbolicResult.ifEmpty { null }
             )
+        }
+
+        result.numericResult?.let { numRes ->
+            item {
+                ResultItemCard(
+                    label = "Numerical Approximation",
+                    displayText = numRes,
+                    rawValue = result.rawNumericResult?.ifEmpty { null }
+                )
+            }
         }
     }
 }
@@ -506,40 +516,121 @@ object AnalysisFunc {
             if (cleaned.isBlank()) return AnalysisResult(emptyList(), emptyList(), error = "Empty expression")
 
             SymjaUtils.evaluate { eval ->
-                val substituted = cleaned
-                    .replace("zc", "(x - y * I)", ignoreCase = true)
-                    .replace("z̄", "(x - y * I)")
-                    .replace(Regex("""(?<![a-zA-Z])z(?![a-zA-Z])"""), "(x + y * I)")
+                val hasZ = eval.eval("FreeQ[$cleaned, z]").toString() == "False"
+                val hasX = eval.eval("FreeQ[$cleaned, x]").toString() == "False"
+                val hasY = eval.eval("FreeQ[$cleaned, y]").toString() == "False"
 
-                val dfdxRaw = eval.eval("Simplify[D[$substituted, x]]").toString()
-                val dfdyRaw = eval.eval("Simplify[D[$substituted, y]]").toString()
+                // 1. Substitute z -> x + I*y cleanly via Symja ReplaceAll (never raw string replace)
+                val fXY = if (hasZ) {
+                    eval.eval("Simplify[ReplaceAll[$cleaned, z -> (x + I * y)]]").toString()
+                } else {
+                    cleaned
+                }
 
-                val dfdzRaw = eval.eval("Simplify[1/2 * (D[$substituted, x] - I * D[$substituted, y])]").toString()
-                val dfdzbarRaw = eval.eval("Simplify[1/2 * (D[$substituted, x] + I * D[$substituted, y])]").toString()
+                // 2. Partial derivatives and Wirtinger derivatives
+                val dfdxRaw = eval.eval("Simplify[D[$fXY, x]]").toString()
+                val dfdyRaw = eval.eval("Simplify[D[$fXY, y]]").toString()
+                val dfdzBarRaw = eval.eval("Simplify[1/2 * (($dfdxRaw) + I * ($dfdyRaw))]").toString()
 
-                val crCheck = eval.eval("Simplify[D[$substituted, x] + I * D[$substituted, y] == 0]").toString()
-                val isCrSatisfied = crCheck.equals("True", ignoreCase = true) || crCheck.equals("0", ignoreCase = true)
+                // 3. Cauchy-Riemann check (PDF §2.1):
+                //    Split f(x + i*y) = u(x, y) + i*v(x, y) and check u_x == v_y and u_y == -v_x,
+                //    as well as Wirtinger condition df/dz_bar == 0.
+                val crByWirtinger = dfdzBarRaw == "0" ||
+                    eval.eval("Simplify[ComplexExpand[$dfdzBarRaw]]").toString() == "0"
 
-                // Poles / Singular Points: Solve Denominator == 0 for z
-                val polesList = mutableListOf<String>()
-                val residuesList = mutableListOf<String>()
-                try {
-                    val solveRes = eval.eval("Solve[Denominator[$cleaned] == 0, z]").toString()
-                    val solutions = SymjaUtils.parseSolveResult(solveRes)
-                    for (sol in solutions) {
-                        val z0Str = sol.split("->").last().trim()
-                        if (z0Str.isNotEmpty() && z0Str != "{}") {
-                            polesList.add(SymjaUtils.formatResult(z0Str))
-                            val residueExpr = "Simplify[Limit[(z - ($z0Str)) * ($cleaned), z -> $z0Str]]"
-                            val resVal = eval.eval(residueExpr).toString()
-                            residuesList.add(SymjaUtils.formatResult(resVal))
-                        }
+                val crByUV = try {
+                    val u = eval.eval("Simplify[ComplexExpand[Re[$fXY]]]").toString()
+                    val v = eval.eval("Simplify[ComplexExpand[Im[$fXY]]]").toString()
+                    if (!u.contains("Re[") && !v.contains("Im[")) {
+                        val eq1 = eval.eval("Simplify[D[$u, x] - D[$v, y]]").toString()
+                        val eq2 = eval.eval("Simplify[D[$u, y] + D[$v, x]]").toString()
+                        eq1 == "0" && eq2 == "0"
+                    } else {
+                        crByWirtinger
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    crByWirtinger
+                }
+                val isCrSatisfied = crByWirtinger || crByUV
 
+                val dfdzRaw = if (hasZ && !hasX && !hasY && isCrSatisfied) {
+                    eval.eval("Simplify[D[$cleaned, z]]").toString()
+                } else {
+                    eval.eval("Simplify[1/2 * (($dfdxRaw) - I * ($dfdyRaw))]").toString()
+                }
+
+                // 4. Express f in terms of z for pole / residue / Cauchy integral formula (PDF §2.2 Method 3)
+                val fZ = if (hasZ && !hasX && !hasY) {
+                    cleaned
+                } else {
+                    eval.eval("Simplify[ReplaceAll[$fXY, {x -> ((z + zBarConj) / 2), y -> ((z - zBarConj) / (2 * I))}]]").toString()
+                }
+
+                val polesList = mutableListOf<String>()
+                val formattedResidues = mutableListOf<String>()
+                val rawResidues = mutableListOf<String>()
+
+                if (eval.eval("FreeQ[$fZ, zBarConj]").toString() == "True") {
+                    try {
+                        val togetherF = eval.eval("Together[$fZ]").toString()
+                        val den = eval.eval("Denominator[$togetherF]").toString()
+                        if (den != "1" && eval.eval("FreeQ[$den, z]").toString() == "False") {
+                            var solveRes = eval.eval("Solve[($den) == 0, z]").toString()
+                            if (solveRes == "{}" || solveRes.startsWith("Solve")) {
+                                solveRes = eval.eval("NSolve[($den) == 0, z]").toString()
+                            }
+                            val rawPoles = SymjaUtils.parseSolveResult(solveRes).mapNotNull { entry ->
+                                val parts = entry.split("->")
+                                if (parts.size == 2 && parts[0].trim() == "z") parts[1].trim() else null
+                            }.distinct()
+
+                            for (pole in rawPoles) {
+                                // Determine exact pole multiplicity m = n + 1 (PDF §2.2 Method 3)
+                                var mult = 0
+                                for (m in 1..6) {
+                                    val gExpr = eval.eval("Cancel[(z - ($pole))^$m * ($togetherF)]").toString()
+                                    val lim = eval.eval("Simplify[Limit[$gExpr, z -> ($pole)]]").toString()
+                                    val isInfinite = lim.contains("Infinity") || lim.contains("Indeterminate") || lim.contains("Limit[")
+                                    if (!isInfinite) {
+                                        if (m == 1 && lim == "0") {
+                                            // Removable singularity, not a pole
+                                            mult = 0
+                                        } else {
+                                            mult = m
+                                        }
+                                        break
+                                    }
+                                }
+                                if (mult <= 0) continue
+
+                                val poleLabel = if (mult > 1) {
+                                    "${SymjaUtils.formatResult(pole)} (order $mult)"
+                                } else {
+                                    SymjaUtils.formatResult(pole)
+                                }
+                                polesList.add(poleLabel)
+
+                                // Cauchy Integral Formula / Residue for pole of multiplicity m = n + 1:
+                                //   Res(f, a) = 1 / (m - 1)! * Limit[ D[(z - a)^m * f(z), {z, m - 1}], z -> a ]
+                                val nOrder = mult - 1
+                                val gExpr = eval.eval("Cancel[(z - ($pole))^$mult * ($togetherF)]").toString()
+                                val derivExpr = if (nOrder == 0) gExpr else "D[$gExpr, {z, $nOrder}]"
+                                val resVal = eval.eval("Simplify[Limit[$derivExpr, z -> ($pole)] / Factorial[$nOrder]]").toString()
+
+                                if (!resVal.contains("Limit[") && !resVal.contains("Indeterminate") && !resVal.contains("Infinity")) {
+                                    rawResidues.add(resVal)
+                                    formattedResidues.add(SymjaUtils.formatResult(resVal))
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                // 5. Contour integral over a positively oriented closed contour enclosing all poles:
+                //    ∮_C f(z) dz = 2*Pi*I * Sum[Res(f, a_k)]  (computed from RAW Symja residues!)
                 val contourIntegral = try {
-                    if (residuesList.isNotEmpty()) {
-                        val sumRes = residuesList.joinToString(" + ") { "($it)" }
+                    if (rawResidues.isNotEmpty()) {
+                        val sumRes = rawResidues.joinToString(" + ") { "($it)" }
                         val integralRes = eval.eval("Simplify[2 * Pi * I * ($sumRes)]").toString()
                         SymjaUtils.formatResult(integralRes)
                     } else {
@@ -549,13 +640,13 @@ object AnalysisFunc {
                     "Could not evaluate contour integral"
                 }
 
-                val formattedSubst = SymjaUtils.formatResult(substituted)
+                val formattedSubst = SymjaUtils.formatResult(fXY)
                 val formattedDfDz = SymjaUtils.formatResult(dfdzRaw)
-                val formattedDfDzBar = SymjaUtils.formatResult(dfdzbarRaw)
+                val formattedDfDzBar = SymjaUtils.formatResult(dfdzBarRaw)
 
                 val derivatives = listOf(
                     NamedExpression("∂f/∂z", formattedDfDz, dfdzRaw),
-                    NamedExpression("∂f/∂z̄", formattedDfDzBar, dfdzbarRaw),
+                    NamedExpression("∂f/∂z̄", formattedDfDzBar, dfdzBarRaw),
                     NamedExpression("∂f/∂x", SymjaUtils.formatResult(dfdxRaw), dfdxRaw),
                     NamedExpression("∂f/∂y", SymjaUtils.formatResult(dfdyRaw), dfdyRaw)
                 )
@@ -568,7 +659,7 @@ object AnalysisFunc {
                     dxdz = dfdxRaw,
                     dydz = dfdyRaw,
                     poles = polesList.distinct(),
-                    residues = residuesList,
+                    residues = formattedResidues,
                     contourIntegral = contourIntegral
                 )
 

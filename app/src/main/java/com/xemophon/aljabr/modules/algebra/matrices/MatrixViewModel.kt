@@ -12,8 +12,10 @@ import com.xemophon.aljabr.data.StorageUtils
 import com.xemophon.aljabr.modules.graphMaker.GraphGenerator
 import com.xemophon.aljabr.ui.components.buttons.CalcButtonAction
 import com.xemophon.aljabr.ui.components.input.MathInputHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MatrixMode {
     ADDITION, SUBTRACTION, MULTIPLICATION, DETERMINANT, INVERSE, TRANSPOSE, RANK, EIGENVALUES, EIGENVECTORS, LINEARSOLVE
@@ -321,15 +323,19 @@ class MatrixViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun calculateResult() {
-        try {
-            val res = MatrixFunc.calculate(
-                mode = mode,
-                matrixA = getSymjaMatrix(MatrixName.A),
-                matrixB = getSymjaMatrix(MatrixName.B)
-            )
-            resultText = res
-        } catch (_: Exception) {
-            resultText = "Error"
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.Default) {
+                    MatrixFunc.calculate(
+                        mode = mode,
+                        matrixA = getSymjaMatrix(MatrixName.A),
+                        matrixB = getSymjaMatrix(MatrixName.B)
+                    )
+                }
+                resultText = res
+            } catch (_: Exception) {
+                resultText = "Error"
+            }
         }
     }
 }

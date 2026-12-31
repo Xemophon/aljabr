@@ -395,7 +395,7 @@ object SymjaUtils {
         }
     }
 
-    private fun splitTopLevelCommas(str: String): List<String> {
+    internal fun splitTopLevelCommas(str: String): List<String> {
         val result = mutableListOf<String>()
         var parenDepth = 0
         var bracketDepth = 0

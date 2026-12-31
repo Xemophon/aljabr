@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -23,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
@@ -32,11 +32,13 @@ fun CalculatorScaffold(
     title: @Composable () -> Unit,
     onOpenDrawer: () -> Unit,
     navigationIcon: ImageVector = Icons.Default.Menu,
+    navBarColor : Color = MaterialTheme.colorScheme.inversePrimary,
     navigationIconAction: () -> Unit = onOpenDrawer,
     navigationIconContentDescription: String = "Open Drawer",
     content: @Composable (PaddingValues) -> Unit
 ) {
     Scaffold(
+        containerColor = navBarColor,
         topBar = {
             CenterAlignedTopAppBar(
                 title = title,
@@ -94,7 +96,6 @@ fun CalculatorScreenLayout(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .safeDrawingPadding()
             ) {
                 Box(
                     modifier = Modifier

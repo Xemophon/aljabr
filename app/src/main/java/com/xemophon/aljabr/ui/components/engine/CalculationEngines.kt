@@ -26,11 +26,13 @@ object IntegrationEngine {
         }
     }
 
-    fun integrateIndefinite(displayText: String, useRationalize: Boolean, useSimplify: Boolean = true): String {
-        return IntegFunc.integrateIndefinite(displayText, useRationalize, useSimplify)
+    suspend fun integrateIndefinite(displayText: String, useRationalize: Boolean, useSimplify: Boolean = true): String {
+        return withContext(Dispatchers.Default) {
+            IntegFunc.integrateIndefinite(displayText, useRationalize, useSimplify)
+        }
     }
 
-    fun integrateCurve(
+    suspend fun integrateCurve(
         displayText: String,
         innerLowerLimitText: String,
         lowerLimitText: String,
@@ -41,20 +43,22 @@ object IntegrationEngine {
         precision: Int,
         integType: IntegralType,
     ): String {
-        val pVal = if (displayText == "0") "" else displayText
-        val fullExpr = if (innerLowerLimitText.isBlank()) pVal else "$pVal, $innerLowerLimitText"
-        return GeoIntegFunc.integrateCurve(
-            expression = fullExpr,
-            lower = lowerLimitText,
-            upper = upperLimitText,
-            useRadians = useRadians,
-            useRationalize = useRationalize,
-            useSimplify = useSimplify,
-            type = integType
-        )
+        return withContext(Dispatchers.Default) {
+            val pVal = if (displayText == "0") "" else displayText
+            val fullExpr = if (innerLowerLimitText.isBlank()) pVal else "$pVal, $innerLowerLimitText"
+            GeoIntegFunc.integrateCurve(
+                expression = fullExpr,
+                lower = lowerLimitText,
+                upper = upperLimitText,
+                useRadians = useRadians,
+                useRationalize = useRationalize,
+                useSimplify = useSimplify,
+                type = integType
+            )
+        }
     }
 
-    fun integrateApplication(
+    suspend fun integrateApplication(
         displayText: String,
         lowerLimitText: String,
         upperLimitText: String,
@@ -64,28 +68,32 @@ object IntegrationEngine {
         precision: Int,
         integType: IntegralType
     ): String {
-        return GeoIntegFunc.integrateApplication(
-            expression = displayText,
-            lower = lowerLimitText,
-            upper = upperLimitText,
-            useRadians = useRadians,
-            useRationalize = useRationalize,
-            useSimplify = useSimplify,
-            type = integType
-        )
+        return withContext(Dispatchers.Default) {
+            GeoIntegFunc.integrateApplication(
+                expression = displayText,
+                lower = lowerLimitText,
+                upper = upperLimitText,
+                useRadians = useRadians,
+                useRationalize = useRationalize,
+                useSimplify = useSimplify,
+                type = integType
+            )
+        }
     }
 
-    fun integrateDoubleIndefinite(
+    suspend fun integrateDoubleIndefinite(
         displayText: String,
         axis: String = "X",
         useRadians: Boolean,
         useRationalize: Boolean,
         useSimplify: Boolean = true
     ): String {
-        return IntegFunc.integrateDoubleIndefinite(displayText, axis, useRadians, useRationalize, useSimplify)
+        return withContext(Dispatchers.Default) {
+            IntegFunc.integrateDoubleIndefinite(displayText, axis, useRadians, useRationalize, useSimplify)
+        }
     }
 
-    fun integrateDoubleDefinite(
+    suspend fun integrateDoubleDefinite(
         displayText: String,
         lowerLimitText: String,
         upperLimitText: String,
@@ -97,29 +105,8 @@ object IntegrationEngine {
         useSimplify: Boolean = true,
         precision: Int
     ): String {
-        if (useRationalize) {
-            return IntegFunc.integrateDoubleDefinite(
-                expression = displayText,
-                lower = lowerLimitText,
-                upper = upperLimitText,
-                innerLower = innerLowerLimitText,
-                innerUpper = innerUpperLimitText,
-                axis = axis,
-                useRadians = useRadians,
-                useRationalize = true,
-                useSimplify = useSimplify
-            )
-        } else {
-            val result = IntegFunc.integrateDoubleNumerical(
-                expression = displayText,
-                lower = lowerLimitText,
-                upper = upperLimitText,
-                innerLower = innerLowerLimitText,
-                innerUpper = innerUpperLimitText,
-                axis = axis,
-                useRadians = useRadians
-            )
-            return if (result.isNaN()) {
+        return withContext(Dispatchers.Default) {
+            if (useRationalize) {
                 IntegFunc.integrateDoubleDefinite(
                     expression = displayText,
                     lower = lowerLimitText,
@@ -128,16 +115,39 @@ object IntegrationEngine {
                     innerUpper = innerUpperLimitText,
                     axis = axis,
                     useRadians = useRadians,
-                    useRationalize = false,
+                    useRationalize = true,
                     useSimplify = useSimplify
                 )
             } else {
-                CalcFuncs.formatResult(result, precision)
+                val result = IntegFunc.integrateDoubleNumerical(
+                    expression = displayText,
+                    lower = lowerLimitText,
+                    upper = upperLimitText,
+                    innerLower = innerLowerLimitText,
+                    innerUpper = innerUpperLimitText,
+                    axis = axis,
+                    useRadians = useRadians
+                )
+                if (result.isNaN()) {
+                    IntegFunc.integrateDoubleDefinite(
+                        expression = displayText,
+                        lower = lowerLimitText,
+                        upper = upperLimitText,
+                        innerLower = innerLowerLimitText,
+                        innerUpper = innerUpperLimitText,
+                        axis = axis,
+                        useRadians = useRadians,
+                        useRationalize = false,
+                        useSimplify = useSimplify
+                    )
+                } else {
+                    CalcFuncs.formatResult(result, precision)
+                }
             }
         }
     }
 
-    fun integrateStandard(
+    suspend fun integrateStandard(
         displayText: String,
         lowerLimitText: String,
         upperLimitText: String,
@@ -147,44 +157,46 @@ object IntegrationEngine {
         precision: Int,
         integType: IntegralType
     ): String {
-        if (useRationalize) {
-            return IntegFunc.integrateSymbolic(
-                expression = displayText,
-                lower = lowerLimitText,
-                upper = upperLimitText,
-                useRadians = useRadians,
-                useRationalize = true,
-                useSimplify = useSimplify,
-                type = integType
-            )
-        } else {
-            val lower = CalcFuncs.calculateExpression(lowerLimitText)
-            val upper = CalcFuncs.calculateExpression(upperLimitText)
-
-            if (lower.isNaN() || upper.isNaN()) {
-                return "Invalid Limits"
-            }
-
-            val result = IntegFunc.integrate(
-                expression = displayText,
-                lower = lower,
-                upper = upper,
-                useRadians = useRadians,
-                type = integType
-            )
-            return if (result.isNaN()) {
-                val symRes = IntegFunc.integrateSymbolic(
+        return withContext(Dispatchers.Default) {
+            if (useRationalize) {
+                IntegFunc.integrateSymbolic(
                     expression = displayText,
                     lower = lowerLimitText,
                     upper = upperLimitText,
                     useRadians = useRadians,
-                    useRationalize = false,
+                    useRationalize = true,
                     useSimplify = useSimplify,
                     type = integType
                 )
-                if (symRes.contains("∫")) "Numerical integration failed" else symRes
             } else {
-                CalcFuncs.formatResult(result, precision)
+                val lower = CalcFuncs.calculateExpression(lowerLimitText)
+                val upper = CalcFuncs.calculateExpression(upperLimitText)
+
+                if (lower.isNaN() || upper.isNaN()) {
+                    "Invalid Limits"
+                } else {
+                    val result = IntegFunc.integrate(
+                        expression = displayText,
+                        lower = lower,
+                        upper = upper,
+                        useRadians = useRadians,
+                        type = integType
+                    )
+                    if (result.isNaN()) {
+                        val symRes = IntegFunc.integrateSymbolic(
+                            expression = displayText,
+                            lower = lowerLimitText,
+                            upper = upperLimitText,
+                            useRadians = useRadians,
+                            useRationalize = false,
+                            useSimplify = useSimplify,
+                            type = integType
+                        )
+                        if (symRes.contains("∫")) "Numerical integration failed" else symRes
+                    } else {
+                        CalcFuncs.formatResult(result, precision)
+                    }
+                }
             }
         }
     }

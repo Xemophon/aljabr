@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.material3.Button
@@ -56,7 +55,6 @@ private fun CalcButtonSheet(
     ) {
         Column(
             modifier = Modifier
-                .navigationBarsPadding()
                 .padding(horizontal = Dimens.PaddingNormal, vertical = Dimens.PaddingNormal),
             verticalArrangement = Arrangement.spacedBy(Dimens.SpacingSmall),
             content = content
@@ -573,7 +571,7 @@ fun AdvancedButtonsGrid(
                 mapOf((6 to 3) to CalcButtonAction.Symbol("="))
             }
             is AdvancedGridMode.Differentiation -> {
-                if (gridMode.currentMode == "Complex") mapOf((0 to 0) to CalcButtonAction.Variable("z", Variables.Z), (0 to 1) to CalcButtonAction.Variable("z̄", Variables.ZC)) else emptyMap()
+                emptyMap()
             }
             is AdvancedGridMode.Laplace -> {
                 if (gridMode.currentMode == "Reverse") {
@@ -589,6 +587,10 @@ fun AdvancedButtonsGrid(
             is AdvancedGridMode.Integration1D -> {
                 if (selectedGrid == MultipleVariableGrid) CalcContext.MULTI_VARIABLE_INTEGRATION
                 else CalcContext.SINGLE_VARIABLE_INTEGRATION
+            }
+            is AdvancedGridMode.Differentiation -> {
+                if(gridMode.currentMode == "Complex") CalcContext.COMPLEX_DIFF else if (selectedGrid == MultipleVariableGrid) CalcContext.MULTI_VARIABLE
+                else CalcContext.SINGLE_VARIABLE
             }
             else -> {
                 if (selectedGrid == MultipleVariableGrid) CalcContext.MULTI_VARIABLE
